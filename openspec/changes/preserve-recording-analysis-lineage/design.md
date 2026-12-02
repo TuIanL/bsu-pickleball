@@ -270,6 +270,8 @@ class TrustedRecordingSource:
 
 `GET /api/analysis/jobs?recording_session_id=...` 只返回受现有授权约束、sourceStatus 为 verified_recording 且已确认录制引用匹配该 Session 的任务；同 ID 有录制类型歧义时不认领。Library 录制卡、上传卡、历史、活动任务及素材结果/报告入口使用同一引用。缺失新字段的旧响应按 unknown 兼容，仍能走一般任务页。素材选中 Job 必须有同一引用并符合现有可见性/可用性检查，不能把 unknown 伪装成素材结果。禁止使用原始顶层/metadata 的 OR、优先级兜底或视频路径猜测。素材归属结果不作为批量删除或清理的输入；既有录制批量清理有独立的服务端准入合同，本轮不改变其授权或候选集合。
 
+实施检查点还包括 `analysisClient.ts` 的旧摘要归一化、`dualCameraAnalysisGrouping.ts` 的录制/上传分组、`AnalysisTasksPage.tsx` 的卡片与回跳，以及 `AnalysisDetailsPage.tsx` 的报告标题/素材链接。明确为空的来源投影不可被旧字段覆盖。没有归属时，直接读取的报告保留自身标题和原授权，不显示虚假的素材标题或回跳。
+
 D-01 的允许字段投影覆盖 `routes_analysis.py` 创建、列表、进度/详情、取消、结果回退和报告，及 `routes_analysis_modules.py:104-111` 的 resume 和其他嵌套/复用任务摘要出口。覆盖响应模型和实际 JSON 旁路。自由 metadata、日志或递归结果不得旁路携带快照、来源审计、内部定位和本机绝对路径。
 
 ## Risks / Trade-offs

@@ -46,9 +46,9 @@
 - [ ] 6.2 创建页按 `code` 分支处理 HTTP 400 与 409（兼容旧 Modular 客户端历史 400），不按状态码推断业务含义，其他 400 不得被解释为来源冲突
 - [ ] 6.3 来源未知的 Job 仍在公共任务管理列表可读，并可按自身 Job ID 打开合法结果与报告。素材历史、活动任务及素材入口不认领这些 Job；客户端缺少新字段时按未知处理
 - [ ] 6.4 前端单测：400+code 与 409+code 同分支；普通 400 落默认分支；旧任务缺字段不抛异常
-- [ ] 6.5 后端 Session 查询通过统一的服务端来源解析和投影筛选，前端 `libraryAdapter.ts` 使用服务端 `sourceAssetRef` 匹配 Recording/Upload 的稳定素材引用。覆盖素材卡、历史、活动任务、结果与报告入口，移除 raw-field OR 和顶层优先回退
+- [ ] 6.5 后端 Session 查询通过统一的服务端来源解析和投影筛选，前端 `libraryAdapter.ts` 使用服务端 `sourceAssetRef` 匹配 Recording/Upload 的稳定素材引用。覆盖素材卡、历史、活动任务、结果与报告入口，移除 raw-field OR 和顶层优先回退；移除 analysisClient 归一化和 dualCameraAnalysisGrouping、AnalysisTasksPage、AnalysisDetailsPage 中的原始归属兜底，按服务端引用渲染分组、标题和回跳
 - [ ] 6.6 为各公开路由建立显式 allowlist 投影，输出 `sourceStatus`、规范 `recordingSessionId` 和可空 `sourceAssetRef` `{kind, sourceId}`。检查创建、列表、详情、进度和报告（含嵌套/间接结果）及其他复用摘要的路由；公开 schema 和实际响应均排除内部记录、业务快照、可信位置和绝对路径
-- [ ] 6.7 E1 前端组件/适配器与 mock 测试，E2a 公共 HTTP 契约测试：新录制/Upload/unknown 三态、双冲突 Session 过滤、素材历史/卡片/活动任务/结果和报告与后端一致，以及 unknown 通过自身 Job ID 保持可读。验证拒绝客户端伪造和内部字段泄漏
+- [ ] 6.7 E1 前端组件/适配器与 mock 测试，E2a 公共 HTTP 契约测试：新录制/Upload/unknown 三态、双冲突 Session 过滤、素材历史/卡片/活动任务/结果和报告与后端一致，以及 unknown 通过自身 Job ID 保持可读。验证拒绝客户端伪造和内部字段泄漏；覆盖公共引用显式为空与字段缺省，直接 Job 报告仍可读且不显示素材标题/回跳
 
 ## 7. 验收与证据（Apply 后执行）
 
