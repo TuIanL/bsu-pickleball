@@ -13,15 +13,15 @@
 ## What Changes
 
 - **来源核验前移到创建路径**：单摄 Full 与 Modular 共用一套服务端归属核验，覆盖 Session、登记 Video、可核实 Take；`session-only` 只在「查询成功且确认零 Take」时允许。
-- **来源快照与计算签名分离**：新增任务级来源快照，作为**血缘标注**持久化在既有 Job payload 中，**不进入** `inputSignature` / `configSignature`，因此既有计算缓存身份逐字不变。
+- **来源快照与计算签名分离**：新增任务级来源快照，作为**血缘标注**持久化在既有 Job payload 中，**不进入** `inputSignature` / `configSignature`，继续采用原 Legacy 签名算法及原 Modular 计划/节点缓存规则。规范化 metadata 可改变新 Legacy 签名，历史签名保留。
 - **Legacy 与 Modular 都按来源隔离 Job 身份**：Legacy 完整枚举候选后逐个核对来源；Modular 在 `ArtifactStore.submit()` 事务内筛选同 `plan_hash` 且同源的候选。新版本的 `previousJobId` 也必须同源。来源快照不得进入 `plan_hash` 或节点计算缓存键。
 - **来源身份与来源获得方式分离**：用规范化 `source_identity_equivalent()` 比较业务身份；旧 Job 缺快照时，仅接受声明完整一致且经服务端重新核验的来源。冲突、缺失或不可证明的历史来源标记为未知，不与上传来源混同。
-- **Take 唯一性三态化**：把 Take 解析结果定义为 `none / unique / ambiguous / unavailable` 四态，`ambiguous` 与 `unavailable` 都不得降级为 `session-only`。
+- **Take 唯一性四态**：把 Take 解析结果定义为 `none / unique / ambiguous / unavailable` 四态，`ambiguous` 与 `unavailable` 都不得降级为 `session-only`。
 - **错误契约统一**：来源缺失、对象不存在、归属冲突和登记不可用分别映射到 400/404/409/503；显式 Take 不存在不得降级为 session-only。旧 Modular 客户端历史 400 继续按同一 machine code 兼容解析；前端不得仅凭状态码判断业务含义。
-- **安全的来源状态投影**：完整 `sourceSnapshot` 保持服务端内部数据；任务摘要只提供 `verified_recording`、`upload`、`unknown` 三态 `sourceStatus`。后端录制筛选和前端 Library 归属使用同一核验结果。
+- **安全的来源状态投影**：完整 `recordingSourceSnapshot` 保持服务端内部数据；任务摘要通过白名单投影三态 `sourceStatus` 及服务端确认的素材引用。后端录制筛选和前端 Library 归属使用同一核验结果。
 - **内部自动分析可信入口**：内部自动分析使用进程内构造的可信来源上下文，绑定本次停止的 Session 与本次登记的 Video；该上下文不进入公开 HTTP Schema，不可由 `metadata`、URL 或 `session_dir` 伪造；失败不得破坏停录、登记与最终落盘。
 - **单/双摄来源身份固化**：单摄允许省略 `camera_slot`，视图标识**不是**来源身份。双摄 Parent 的来源快照记录既有绑定校验确认的完整 `(video_id, slot, camera_id)` 集合；不改变绑定契约。
-- **可信产物定位有明确回退顺序**：新任务只从服务端持久化关系解析 Take、Session 和产物根；不得使用 HTTP `metadata.session_dir`。所有可信位置不可用时返回既有 `location_unavailable`，不静默切换到本地目录。
+- **可信产物定位有明确回退顺序**：新任务只从服务端持久化关系解析 Take、Session 和内部 `trustedArtifactLocation`；不得使用 HTTP `metadata.session_dir`。所有可信位置不可用时返回既有 `location_unavailable`，不静默切换到本地目录。
 
 不在本次范围（明确非目标）：
 
@@ -34,7 +34,7 @@
 
 ### New Capabilities
 
-- 无。本 change 只对既有六个 Capability 追加行为，避免重复能力。
+- 无。本 change 只对既有七个 Capability 追加行为，避免重复能力。
 
 ### Modified Capabilities
 
@@ -57,8 +57,8 @@
   - `backend/app/api/routes_analysis.py`：来源错误状态码映射（409 化）；错误体沿用既有 `{code, message, details}` + `redact_public_strings`。
   - `backend/app/schemas/analysis.py`、`backend/app/api/routes_analysis.py` 与 `src/services/libraryAdapter.ts`：任务摘要投影三态 `sourceStatus`，统一录制与上传素材的任务归属。
   - `src/services/analysisClient.ts`：错误对象增加结构化 `code` / `details`；创建页与素材工作区按 code 分支。
-- API：不新增端点；`POST /api/analysis/jobs` 增加来源核验；任务摘要增加安全投影字段 `sourceStatus`，不公开完整 `sourceSnapshot`。
-- 数据：不新增表、列、索引；来源快照（含双摄完整绑定集合）写入既有 `analysis_jobs.payload_json`。历史 Job 不回填或改写。
+- API：不新增端点；`POST /api/analysis/jobs` 增加来源核验；任务摘要增加安全投影字段 `sourceStatus`，不公开完整 `recordingSourceSnapshot`。
+- 数据：不新增表、列、索引；内部 Job 记录通过独立序列化器把来源快照（含双摄完整绑定集合）和可信产物定位写入既有 `analysis_jobs.payload_json`。历史 Job 不回填或改写。
 - 兼容：普通 Upload 仍为「无来源」合法路径；只有未显式声明 Take 且查询成功确认零 Take 时保留 `session-only`；历史来源声明可在一致且重核验通过时参与同源判定，否则状态为未知；双摄 A/B 绑定与 Parent/child 可见性不变。
-- 回滚：不涉及 DDL，回滚即回退代码；已写入的来源快照对新旧代码都是未知字段（payload 读取容错），不会使旧任务不可读。
+- 回滚：不涉及 DDL，回滚即回退代码；保留原有历史产物读取，并按 design D-11 保护依赖新定位的 Job。
 - 验证：E1、E2a 为实施期必验；E2b 由 QA Agent 在隔离本地浏览器环境执行（本 change 不执行）；E3 需负责人单独授权。

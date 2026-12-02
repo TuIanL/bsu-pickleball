@@ -2,11 +2,11 @@
 
 单摄录制的分析任务在创建路径上没有来源核验，去重路径上又不能区分候选来源。两处叠加的结果是：任务要么丢失与录制的血缘，要么被复用到一个无法证明同源的旧任务上。
 
-本轮把 DEC-014 批准的三项口径（Q1=A / Q2=A / Q3=A）与四项技术补强（T1 Legacy 完整候选枚举、T2 Take 唯一性、T3 camera_slot 单双摄语义、T4 内部可信入口）落成可实施的技术契约。以下事实均在当前工作区实测得出，不是字段名推测。
+本轮把 DEC-014 批准的三项口径（Q1=A / Q2=A / Q3=A）与四项技术补强（T1 Legacy 完整候选枚举、T2 Take 唯一性、T3 camera_slot 单双摄语义、T4 内部可信入口）落成可实施的技术契约。源码事实按固定 GitHub main 核查。以下本地库数字来自早期 Explore 调查，仅供估算。
 
-基线（`d1b74f0`，本地 `openspec/specs` 与之逐字一致）：
+基线（`d1b74f0`）：
 
-- 来源核验只存在于 `modular_v1`：`backend/app/analysis_runtime/web_sources.py:75` `verified_metadata`。`legacy_v1` 单摄与双摄创建路径**没有**任何归属检查。
+- 单摄归属核验已存在于 `modular_v1`：`backend/app/analysis_runtime/web_sources.py:75` `verified_metadata`。Legacy 单摄缺少同等来源核验；双摄已有输入绑定核验。
 - 归属冲突已经是既有 machine code：`web_sources.py` 三处抛 `AnalysisRuntimeError("source_ownership_mismatch", ...)`，但 `backend/app/api/routes_analysis.py:238` 把它映射成 HTTP 400（只有 `plan_preview_stale` 走 409）。
 - 完整 metadata 参与输入签名：`backend/app/services/job_orchestration.py:489` `input_payload["metadata"] = payload.metadata.model_dump(...)`。因此「来源写进 metadata」等于「来源进入缓存身份」。
 - 去重入口有两处：单摄 `backend/app/services/mock_analysis.py:332`，双摄 `backend/app/services/multiview_coordinator.py:797`，都调用 `find_by_signature`。
@@ -25,7 +25,7 @@
 3. Take 解析可区分零个、唯一、多个与查询失败四态，四态各有确定对外语义。
 4. 内部自动分析在「最终 Session 尚未落盘」时仍能取得可信来源，且该信任不可由 HTTP 伪造。
 5. 单摄 `camera_slot` 可省略的既有行为不变；双摄绑定契约不变。
-6. 既有计算缓存身份（`inputSignature` / `configSignature` / `plan_hash`）逐字不变；无 DDL、无回填、可回滚。
+6. 保留 Legacy 签名算法、Modular `plan_hash` 算法和节点缓存键。规范化 metadata 可能改变新 Legacy 签名值，历史签名原样保留；无 DDL、无回填、可回滚。
 
 **Non-Goals**
 
@@ -38,47 +38,18 @@
 
 ## Decisions
 
-### D-01 来源快照与计算签名分离
+### D-01 内部 Job 记录与来源快照
 
-**决定**：新增任务级来源快照 `sourceSnapshot`，作为**血缘标注**持久化在既有 Job payload 中，**不参与** `inputSignature` / `configSignature`。
+main 的 `JobStore._model()` 把 `payload_json` 校验为 `AnalysisJobSummary`，save、claim、状态变更和 `_persist_payload` 会重新序列化，未声明字段可能丢失（`job_orchestration.py:537-572,671-788`）。`routes_analysis.py` 还直接使用 Summary 生成响应。采用一个独立于公共 DTO 的内部 `AnalysisJobRecord`，保持现有公共业务字段在 JSON 中的键名和位置，额外声明两个可空的内部字段：
 
-**理由**：`metadata` 已在签名内（`job_orchestration.py:489`）。若把来源写进 `metadata` 再要求「同签名、异来源」可区分，两者矛盾 —— 同签名必然同 metadata，也就必然同来源声明。要让 T1 的「首条异源、第二条同源」可构造、可测试，来源必须位于签名之外。
+- `recordingSourceSnapshot`：业务来源快照，区别于 Modular Planner 的计算输入 `SourceSnapshot`。字段为 `kind`（recording/upload）、`sessionType`、`sessionId`、`videoId`（Registry ID）、`captureTakeId`、`cameraSlot`（规范机位）、`viewBindings`（双摄完整三元组）、`provenance`、`declaredBy`、`fingerprint`。`unknown` 是读取解析结果；新录制必须核实。显式 Upload 的 provenance 为 none，未登记 CLI 输入可无 videoId，按 D-03 独立提交。
+- `trustedArtifactLocation`：由 StorageService 生成的内部定位记录，结构和边界见 D-11。
 
-**形状（建议，非最终字段名）**：
+**创建与读写**：Legacy 单摄、双摄 Parent 及其已有 Child 创建路径、Modular service 和可信停录调用先用 D-03～D-07 核验来源，再由服务端构造内部记录。内部字段与其所绑定的任务数据在首次发布/排队前一起写入同一 `analysis_jobs.payload_json`。JobStore 的 get/list/create/update/save、`_model`、`_persist_payload`、claim、retry、进度及终态更新统一使用内部模型和持久化序列化器。按 Job ID 在事务内合并状态补丁并保留两项不可变字段，旧调用方的局部更新和外部 DTO 均无权清空或覆盖；Worker 从同一内部记录读取，禁止经过公共 Summary 再保存。`mock_analysis.py` 的缓存、兼容 JSON 镜像、恢复装载和局部更新同样走内部序列化器，或者只提交状态补丁；旧镜像不能覆盖控制面已有的内部字段。内部字段缺失的旧记录读为 null，再走 D-03/D-11，读取不回填。损坏的可选字段拒绝用于认领或定位，保持 Job ID 可读，并记录诊断。
 
-```text
-sourceSnapshot = {
-  kind: "recording" | "upload",
-  sessionId: str | None,
-  videoId: str | None,
-  captureTakeId: str | None,
-  cameraSlot: "cam_1" | "cam_2" | None,
-  viewBindings: [{videoId: str, cameraSlot: str, cameraId: str}],  # 双摄 Parent 的完整既有绑定三元组集合
-  provenance: "verified_declared" | "verified_internal" | "none" | "unknown",
-  declaredBy: "http_request" | "session_stop" | "none",
-  sessionType: "recording" | "sync_recording" | None,
-  fingerprint: str,   # 归一化后来源的稳定哈希，仅用于等价比较与日志
-}
-```
+**导出边界**：公共 Summary 不继承内部记录。服务端显式列出公开字段生成响应并通过 Summary 校验，统一用于创建、列表、进度/详情、取消/重试、报告/结果中的任务投影和模块恢复响应（D-12）。快照、可信位置、绝对路径及内部审计字段从公开响应排除。HTTP 请求没有可授予信任的字段，包括在自由 metadata 内嵌的快照、位置或 sourceStatus。
 
-`provenance` 四值的含义必须区分清楚：`none` 表示**本次显式确认无来源**（普通 Upload）；`unknown` 表示历史来源不能证明，包括字段缺失、声明冲突/不完整或重新核验失败。两者 MUST NOT 合并。
-
-**约束**：
-
-- 只由服务端在创建时写入；从不从请求体读取。
-- `provenance = "none"` 只用于本次显式确认无来源的普通 Upload；`provenance = "unknown"` 用于任何无法证明来源的历史 Job。二者 MUST NOT 互相等价。
-- `fingerprint` 只由规范化业务身份字段计算，不含时间戳、路径、`provenance` 或 `declaredBy`；双摄绑定集合按稳定顺序规范化。
-- 完整 `sourceSnapshot` 不属于任何 HTTP schema。任务摘要只允许暴露安全投影 `sourceStatus = verified_recording | upload | unknown`，不得暴露内部快照。
-- **权威字段规则**：来源快照是唯一权威。无快照的历史 Job 不得被直接判为同源，只能以其**持久化的声明来源**参与判定，见下一条。
-- **两个来源字段的关系（必须显式处理）**：任务上有两处来源声明 —— 顶层 `recordingSessionId`/`cameraSlot`，与 `metadata.recording_session_id`/`metadata.camera_slot`。二者**不是**同一事实的两种表示，历史上可能不一致：
-  - 顶层字段**不进入** `inputSignature`（`input_payload` 只含 `metadata`，见 `job_orchestration.py:490-500`），而 metadata 进入。
-  - 因此「签名相同、持久化来源不同」在既有数据中**真实可构造**，不是理论假设。这正是 D-02 要求全量枚举的直接原因，也是本 change 不能靠「metadata 已在签名内」推掉来源核验的原因。
-  - 无快照时解析所有可用的持久化来源声明：顶层 `recordingSessionId`、`cameraSlot`、`videoId`，以及 `metadata.recording_session_id`、`capture_take_id`、`camera_slot`。同一概念在两处都有值但值不一致 → `unknown`，MUST NOT 任选其一；所有来源字段均缺失也 → `unknown`，不得推断为 Upload。
-  - 旧任务至少有足以解析来源的声明、所有声明彼此一致且 L1/L2/L3 或既有多视角绑定复核成功时，才可作为临时 `verified_declared` 来源参与筛选；信息不全、登记不可访问或复核失败均 → `unknown`。
-  - 新建任务时，服务端 MUST 把核验结果同时写入顶层与 `metadata`，保证二者一致。
-- 读取侧容错：旧 payload 无此字段 → 视为 `unknown`，不报错（与既有「新增编排字段兼容读取」一致）。
-
-**不改变的**：`analysis_signature` 的 `config_payload` / `input_payload` 一字不改；`plan_hash` 与节点缓存键不改。
+**签名**：两个内部字段均不参与计算签名。Legacy 保留原字段和值参与签名的规则，规范化后 metadata 的值可能变动。旧签名不回算、不改写；Modular 计算身份见 D-08。
 
 ### D-02 候选完整枚举与稳定排序（T1）
 
@@ -86,11 +57,11 @@ sourceSnapshot = {
 
 **决定**：
 
-1. 新增只读方法 `find_all_by_signature(input_signature, config_signature) -> list[AnalysisJobSummary]`，一次 `list()` 扫描收集**全部**签名匹配的 Job，**不按状态过滤**。
+1. 新增只读方法 `find_all_by_signature(input_signature, config_signature) -> list[AnalysisJobRecord]`，一次 `list()` 扫描收集**全部**签名匹配的 Job，**不按状态过滤**。
 2. 调用方（`mock_analysis.py` / `multiview_coordinator.py`）改为：
-   枚举 → 逐个判定来源等价 → 只在等价集合内按状态与不可变字段选一条 → 无合格候选则新建。
-3. 排序键固定为**不可变字段**：`(createdAt DESC, id DESC)`。禁止使用 `updated_at` 作为选择依据。
-4. `find_by_signature` 保留既有对外语义（仅按签名与状态匹配、返回首条），但**不再作为复用判定入口**。两条路径共用同一个枚举与同一比较器；复用与否必须由来源等价筛选决定，因此 `find_by_signature` 的返回值 MUST NOT 被直接拿去复用。
+   枚举 → 逐个判定来源等价 → 在等价集合中排除不可复用状态，再按不可变字段选一条 → 无合格候选则新建。
+3. 以 UTC 创建时刻降序、再按 Job ID 字符序降序（`createdAt DESC, id DESC`）选择同一候选集合中的第一条。三种可复用状态无优先级。无法解析的历史创建时刻排在有效时刻之后，同样按 ID 决胜。禁止使用 `updated_at`。
+4. `find_by_signature` 保留既有对外语义（仅按签名与状态匹配、返回首条），但**不再作为复用判定入口**。只按签名的兼容入口不改变其既有调用语义；新复用路径使用上述排序；复用与否必须由来源等价筛选决定，因此 `find_by_signature` 的返回值 MUST NOT 被直接拿去复用。
 
 **为什么状态不参与来源判断**：来源是否可证，只取决于候选持久化的来源事实，与它成功、失败、取消还是运行中无关。若先用状态筛掉 `failed`/`canceled` 再判断来源，就会出现「因状态看不到候选」而误判为「无任何候选」的偏差。因此顺序必须是：**先按来源判定资格，再按状态判定可复用**。
 
@@ -100,43 +71,20 @@ sourceSnapshot = {
 
 **不做的事**：不做模糊签名匹配，不做「元数据相似」推断，不为提高复用率放宽任何来源条件。旧候选签名无法逐字等价 → 不复用（Q2）。
 
-### D-03 来源身份等价与历史声明兼容（Q2 的正面定义）
+### D-03 来源身份等价、规范机位与历史声明（Q2）
 
-**决定**：来源比较使用独立的 `source_identity_equivalent()`，比较规范化后的业务身份；不得把快照所有字段逐字比较，也不得把来源如何获得误当作来源是谁。
+解析器供新请求、历史候选及公共归属共用。新请求解析全部受支持的来源入口：顶层、metadata、Modular 计划实际 Video 和权威 `source_binding`。同一属性的重复声明必须一致。服务端核验 Session、Take、Video、Track 和双摄绑定（D-04～D-07）。新请求的失败按 D-05 返回；历史候选不可证明时为 unknown，不阻止合法新请求独立建 Job。
 
-**候选侧解析顺序**（只读，不修改候选）：
+历史记录优先读取合法内部快照。没有快照时归并顶层及 metadata 声明，逐项检查冲突，并用既有登记或冻结的双视角绑定重新核验。任何冲突、证据缺失或登记不可访问均判 unknown；两处均无录制声明也不能据此认定普通 Upload。仅明确标为普通上传、并有独立可信登记证明 Job 绑定该上传 Video 的历史记录才可确认 Upload。整个读取过程不回填。
 
-1. 有 `sourceSnapshot` → 校验其身份字段及 `fingerprint` 一致后使用。
-2. 无快照 → 读取 D-01 列出的顶层与 metadata 来源声明。字段缺失但仍可从其他声明唯一定位来源时，可继续重核验；重复声明冲突、全部缺失或无法唯一定位 → `unknown`。
-3. 对可解析的旧声明重新验证 Session、登记 Video、Take 以及双摄绑定。只有核验成功才形成临时 `verified_declared` 来源；不得回写旧 Job。
-4. `unknown` 与任何来源（包括 Upload）都不等价。没有来源快照的历史任务不因来源字段为空而被重新解释为 Upload。
+**先核验再规范化**：
 
-**请求侧来源**：只来自请求字段冲突检查后的服务端核验结果，MUST NOT 从 `metadata.session_dir`、URL 参数或未核验客户端字段推断。
+1. 核验完成后确定 `sessionType`、`sessionId`、Registry `videoId`、`captureTakeId`。明确无 Take 记 null。双摄使用原有完整 `(videoId, slot, cameraId)` 集合，三元组按字段字典序排序。
+2. 单摄用同一登记关系为对应 Video 唯一确定规范 slot。显式 slot 与登记冲突即拒绝。缺省能唯一证明时内部可记该 slot；无唯一证据则记 null，禁止用默认显示机位补齐。明确但未能核实的 slot 不得作为身份依据。相同且已核实的 Session/Video/Take 双方均无 slot 时可按 null 比较；一侧无法证明而另一侧有已核实 slot 时不等价。
+3. 规范身份元组固定为 `(kind, sessionType, sessionId, videoId, captureTakeId, cameraSlot, viewBindings)`，其中双摄 Parent 的单机位字段不充当独立身份，参考视角继续依照计算合同。fingerprint 由固定元组的紧凑 UTF-8 JSON（null 显式、无 ASCII 转义、数组按上文排序）求 SHA-256。审计字段、路径和时间不入键。读取时对已持久化规范元组校验摘要完整性，再统一核验/规范化后比较实际身份。旧记录用当前经核验的规范元组生成临时摘要，原始 slot 缺省或原始摘要不得否定已证明的等价。
+4. `source_identity_equivalent()` 只比较受信任的规范身份。录制双方可分别是 verified_internal 与 verified_declared；`declaredBy` 不比较。Upload 双方均须已确认无录制来源，且同一非空 Registry Video ID。相同字节、SHA 或计划哈希不产生媒体别名。既有 CLI 裸输入和无法唯一定位 Video 的合法提交可独立建 Job，不参加 Job 复用、版本前序或素材归属。unknown 永不等价。
 
-`source_identity_equivalent()` 的规范规则：
-
-| 字段 | 比较规则 |
-|---|---|
-| `kind` | 必须一致；`unknown` 永不相等，`upload` 只与显式确认无来源的 `upload` 等价 |
-| `sessionType`、`sessionId` | 录制来源双方都必须一致，且 Session 可重新核验 |
-| 单摄 `videoId` | 必须一致，且 Video 属于该 Session 的登记集合 |
-| 双摄 `viewBindings` | 规范化后 `(videoId, cameraSlot, cameraId)` 集合必须完全相等，并通过既有 `validate_binding` |
-| `captureTakeId` | 必须完全相等（包括双方均为 `null`）；显式 Take 不可降级为 session-only |
-| `cameraSlot` | 双方均有值时必须一致；一侧缺省时，只有登记关系能唯一证明同一 Video/slot 才可等价 |
-| `provenance` | 双方都必须属于 `verified_declared` / `verified_internal`；两侧取值不必相同 |
-| `declaredBy` | 仅为审计信息，不参与身份比较 |
-| `fingerprint` | 必须与上述规范化业务身份字段重新计算的值一致；来源获取方式不进入哈希 |
-
-任一身份字段无法证明、候选声明冲突或复核不可用 → 不等价。比较只读，不修正旧 metadata、不补写旧快照。
-
-**情况 A / 情况 B 的分界**（DEC-014 Q2 原文口径）：
-
-| 情形 | 处置 |
-|---|---|
-| A. 请求来源本身已通过核验，旧候选来源/签名/Take 等价无法证明 | **允许新建独立 Job**，不复用旧候选，旧 Job 原样保留 |
-| B. 请求自身来源缺失、不存在、不匹配或登记不可访问 | **拒绝创建**，按 D-05 返回 400/404/409/503 |
-
-禁止把 B 类请求用「新建一个 Job」的方式绕过验证。
+同源比较为只读。已核验请求遇到旧候选身份或计算签名不能证明（Q2 情形 A）可独立新建；新请求本身缺失、不存在、归属冲突、登记不可访问（情形 B）必须按 400/404/409/503 拒绝。
 
 ### D-04 Take 唯一性四态（T2）
 
@@ -205,7 +153,7 @@ sourceSnapshot = {
 
 **决定**：
 
-1. **单摄**：`camera_slot` 保持可选。省略时不做任何「补默认值」的写入，也不因此拒绝请求；来源核验只依赖 Session + Video（+ 可核实 Take）。默认视图标识 `cam_1` 不参与来源判定。
+1. **单摄**：`camera_slot` 保持可选。省略时不写请求/兼容默认值，内部规范 slot 仅允许由唯一登记得出（D-03），也不因此拒绝请求；来源核验只依赖 Session + Video（+ 可核实 Take）。默认视图标识 `cam_1` 不参与来源判定。
 2. **单摄显式传入合法 slot**：允许；若该 slot 在 Take 登记中指向的 video 与请求 video 不一致 → 409。
 3. **单摄传入非法值**：由既有 `Literal` 校验返回 422，不新增错误码。
 4. **双摄**：创建核验完全沿用既有绑定契约（scene 标定 provenance、`referenceViewId` 必须在 views 内、`validate_binding` 的 `(video_id, slot, camera_id)` 三元组集合相等）。双摄 Parent 的来源快照必须记录该次核验的完整三元组集合；来源等价比较时集合必须完全相等。任何一路 Video、slot 或 camera_id 变化都不得只凭参考机位与 `plan_hash` 复用旧 Parent。本 change 不重写绑定契约。
@@ -213,7 +161,7 @@ sourceSnapshot = {
 
 6. **仅带 slot 的请求**：`camera_slot` 单独出现不构成来源申报，按无来源（Upload）处理；该 slot MUST NOT 写入来源快照，也 MUST NOT 因此返回 400。
 
-**注意（实施期约束）**：`web_sources.take_context` 要求 `len(status.provenance) == 2`（`web_sources.py:27`），即现有 Modular Take 路径**只接受双摄 Take**。单摄 Take 若走该函数会得到 `authoritative_sync_required`。本次修复不改变该函数；单摄来源核验走新的四态解析（D-04），不经过 `take_context`。这一点必须在实施时以测试固定，避免误把单摄接进双摄同步契约。
+**Modular 调用边界（W1）**：无 `source_binding` 的单摄保留 `verified_metadata()` 直接用 `_registered_inputs()` 核对登记，后者可返回单路。D-04 为它补充 Take 四态与显式错误语义。带权威同步绑定的双摄经 `validate_binding()` 进入 `take_context()`，该函数要求双路 provenance；保留既有同步 revision、指纹及三元组合同。内部停录入口走 D-07，不从 HTTP 或绑定缺省获取信任。源码见 `web_sources.py:20-32,59-110`、`sync_anchor_service.py:126-164`。
 
 ### D-07 内部自动分析可信入口（T4）
 
@@ -242,7 +190,7 @@ class TrustedRecordingSource:
 2. **与本次正在停止的 Session 绑定**：`session_id` 取自 `stop_session` 的入参对象，不取自请求、不取自 metadata。
 3. **使用本次成功登记的 Video**：`video_id` 是 `video_service.register_recording(...)` 的返回值；登记失败则该分支不进入（既有 `if session.auto_analyze_after_stop and video_id` 门控不变）。
 4. **冲突核验**：进入创建前仍执行 D-04 的 Take 四态核验，但 **Track/Video 比对以 `TrustedRecordingSource.video_id` 为事实源**，MUST NOT 读取尚未写盘的 `recording_session.json`。原因：`_registered_inputs` 依赖该文件（见 D-04），此刻仍是旧快照，会把本次刚登记的视频判成缺失，导致合法内部来源被 409 拒掉。仅当快照中已包含该 video 时才用 `_registered_inputs` 做交叉核对；确属冲突则**不创建**，只记内部日志，不影响停录结果。
-5. **与普通请求同一归一化路径**：可信上下文只替代「来源如何获得」，之后走与 HTTP 路径相同的 `sourceSnapshot` 归一化与候选复用流程。
+5. **与普通请求同一归一化路径**：可信上下文只替代「来源如何获得」，之后走与 HTTP 路径相同的 `recordingSourceSnapshot` 归一化与候选复用流程。
 6. **不进公开 Schema**：`TrustedRecordingSource` 不作为 `AnalysisJobCreate` 字段存在；创建入口以 **keyword-only 参数**接收（`create_analysis_job(payload, *, trusted_source=None, db=None)`），HTTP 路由永不传该参数。
 7. **不可由外部伪造**：不接受 `metadata.trusted`、URL 参数、header、`session_dir` 之类任何外部信号；`declaredBy` 只能由代码路径决定。
 8. **失败不破坏停录**：`_trigger_analysis` 既有 `try/except` 保留；异常只记日志，`job_id` 保持 `None`，随后照旧构造 completed 会话、写 `auto_analysis_job_id=None`、`_persist`、`write_capture_metadata`。
@@ -252,22 +200,25 @@ class TrustedRecordingSource:
 
 ### D-08 事务、并发与版本
 
-- **事务边界**：来源核验是纯读；不写业务表。创建 Job 的写入点保持既有位置（`_JOB_STORE.create_job` / `ArtifactStore.submit`），不新增跨库事务。
-- **并发**：`sourceSnapshot` 在创建时一次写入且此后不变，不做条件更新，因此不引入新竞态。控制面既有 `BEGIN IMMEDIATE` + `insert_if_missing` 语义不变。
+- **事务边界**：来源核验是纯读；不写业务表。创建 Job 的写入点保持既有位置（`_JOB_STORE.create_job` / `ArtifactStore.submit`），不新增跨库事务。Modular service 向 ArtifactStore 传已核验的内部记录；ArtifactStore 在现有控制面事务中解码候选为内部记录，用同一序列化器写 Job、计划及引用。返回选中的内部记录/ID，再由 HTTP 边界投影。不得在 SQLite 写锁内另起连接写控制面；外部登记只读，无法复核的旧候选跳过。
+- **并发**：`recordingSourceSnapshot` 在创建时一次写入且此后不变，不做条件更新，因此不引入新竞态。控制面既有 `BEGIN IMMEDIATE` + `insert_if_missing` 语义不变。
 - **Modular Job 复用**：`ArtifactStore.submit()` 在既有事务内枚举同 `plan_hash` 候选。普通提交仅可复用来源身份等价且状态为 `queued`、`running` 或 `succeeded` 的候选；先筛来源，再筛状态。不得因 `verified_metadata()` 已核验本次请求就跳过候选来源核验。
-- **Modular 版本关联**：`requestNewVersion=True` 跳过 Job 复用，但设置 `previousJobId` 前仍必须筛选来源等价候选；按不可变时间与 Job ID 稳定选择同源前序任务。不存在同源前序任务时省略 `previousJobId`，不得指向异源 Job。
+- **Modular 版本关联**：`requestNewVersion=True` 跳过 Job 复用，但设置 `previousJobId` 前仍必须筛选来源等价候选；按不可变时间与 Job ID 稳定选择同源前序任务。不存在同源签名/计划前序时省略 `previousJobId`、从版本 1 开始。Legacy 同样不能把异源候选写为前序；版本关联沿用各引擎既有状态准入，普通复用按 D-02 状态集合。Upload 的两种选择均需要同一非空 Registry Video ID。
 - **双摄 Parent 来源身份**：双摄快照记录既有 `validate_binding` 核验过的完整三元组集合；第二路登记 Video 或任何绑定成员变化时，Parent 不得复用。
-- **plan_hash / 节点缓存**：`modular_v1` 的 `plan_hash` 算法、ArtifactStore 节点发布记录和既有缓存键完全不变。`sourceSnapshot`、Session/Take 身份不得加入 `plan_hash` 或计算缓存键；只有现有缓存合同判定实际输入等价时才可共享计算产物。共享计算结果不合并 Job 身份或来源血缘。
+- **plan_hash / 节点缓存**：`modular_v1` 的 `plan_hash` 算法、ArtifactStore 节点发布记录和既有缓存键完全不变。`recordingSourceSnapshot`、Session/Take 身份不得加入 `plan_hash` 或计算缓存键；只有现有缓存合同判定实际输入等价时才可共享计算产物。共享计算结果不合并 Job 身份或来源血缘。
 - **Status quo**：`is_runnable` 的判定、`claim_next` 的选择、worker 心跳与租约全部不改。
 
 ### D-09 存储根与历史产物
 
-- 不改变 `StorageService` 的路径构造与 `data/outputs` 外接盘分支。
+- 保留 StorageService 的既有受控根和兼容历史读取路径。新 Job 的读写先经 D-11 判断，已登记卷不可用时不得进入旧本地降级分支。
 - 不调用任何会 `mkdir` 的解析函数来做只读核验；来源核验只读 `recording_session.json` / `registered_video_ids` / `capture_takes` / `capture_tracks`。
 - 外接盘离线时：Take 解析返回 `unavailable`（503），**不**退化为本地路径、不写新目录。
 - 历史产物根与 Job 历史按原 Job ID 可达，不做搬移。
 
-### D-10 E2b 执行安排（Q3）
+### D-10 分级验收与 E2b 执行安排（Q3）
+
+- E1 为源码、类型、纯函数、序列化、单元、组件及 Mock 回归。
+- E2a 为隔离 API/契约集成，使用 FastAPI/TestClient 或等价真实 API 入口、临时 SQLite 和临时存储根。覆盖创建、持久化/重读、来源验证、两引擎复用/版本和前端实际 API 请求/响应映射。组件 Mock 单独属于 E1。
 
 `E2b` 为**未来 Apply 之后的必验项**，本轮 Propose 不执行。正式口径：
 
@@ -284,44 +235,46 @@ class TrustedRecordingSource:
 
 `E3` 真实录制短窗口仍需负责人单独授权，不在 Apply 自动放行范围。
 
-### D-11 存储定位、路径与签名一致性
+### D-11 可信产物位置与历史兼容
 
-**问题**：`_trigger_analysis` 把 `session_dir` 放进 metadata，而整份 metadata 参与签名；本 change 又要求 HTTP 路径不信任客户端 `session_dir`。若不显式约束，会出现三处风险：① 同一业务来源因本机路径不同产生不同签名；② 内部可信上下文只活在进程内，Worker 重启后无法定位产物；③ 历史 Job 因新规则变化而无法读取。
+`trustedArtifactLocation` 采用受控 `storageId` 与根内 `relativeKey`，附 Job ID、核验的 Session/Take/Video 或绑定集合身份摘要。来源服务提供已验证关系，StorageService 从服务端登记的 Take 位置、Session 位置（含内部停录服务掌握的服务器位置）或为该 Job 配置的受控输出根计算定位，始终由 StorageService 验证根和相对键。Modular 复用既有 ArtifactStore 目录/manifest 逻辑位置，Job 定位只负责 Job 级产物，不能覆盖节点 manifest 的存储 ID、发布或缓存规则。
 
-**决定**：
+第一次写入 Job payload 时冻结所选位置，包含 pending 产物也能确定的稳定 Job 相对键，在 Worker 可见前持久化。状态更新保留此键。Worker 重启通过 JobStore 读回内部记录，按 Job ID 和来源绑定校验，再解析受控 storageId 与相对键。已写入的归属和已发布产物定位不因登记表补配、卷变更而悄悄换根；不一致时返回不可用。读操作不创建目录。解析必须限制在服务端配置/登记根以内，拒绝绝对键、父目录穿越、符号链接逃逸及未知根。HTTP 的 session_dir 不用于打开、派生、写入或回退，也不会被复制成定位记录；其作为兼容签名输入仍按原算法处理。
 
-1. `metadata.session_dir` 继续按原样参与既有签名；本 change MUST NOT 改写或剥离它。签名保持原规则与 sourceSnapshot 分离。
-2. `session_dir` MUST NOT 作为来源判据、内部信任凭据或可信产物根。HTTP 请求里的 `metadata.session_dir` 仅为兼容字段，服务端不得用它打开、定位、创建或回退产物目录，也不得将它复制到服务端可信位置字段。
-3. 新任务的可信产物定位仅来自服务端持久化关系：已登记 Take 的持久化 `storage_root` / `session_dir` → 该 Session 的持久化 `session_dir` → Job payload 中由服务端写入、与请求 metadata 分离的产物根字段。来源顺序只读、不猜路径。
-4. 前一层位置**缺失**时才尝试下一层；若已登记位置存在但对应卷离线、不可读或校验失败，立即返回 `location_unavailable`，不得转用下一层本地目录伪装成功。
-5. 若 Take 与 Session 均没有持久化位置，且 Job payload 中也没有可信服务端产物根，返回 `location_unavailable`；不得根据 `metadata.session_dir` 创建目录或回退。
-6. 内部可信上下文 MUST NOT 承载产物定位。Worker 重启后只能从 Take、Session 或服务端写入的 Job 产物根恢复，不得依赖内存。
-7. 历史 Job 读取继续使用既有历史读取路径和原有受控逻辑引用；不得将历史客户端 `metadata.session_dir` 升格为可信根。新解析规则只作用于新任务定位与来源判定，不搬移或重写历史产物。
-8. `fileName`、`matchTitle`、`session_dir` 造成的同源异签名不在本 change 内处理。提高同源复用率须另立 change，不得通过放宽来源匹配抵消。
+| 状态 | 规则 |
+|---|---|
+| 未配置 | 创建时按已核验 Take → 已核验 Session（含 session-only）→ StorageService 为该 Job 指定的受控任务位置，只有前一层确定未配置才查下一层。全部缺失返回 location_unavailable。 |
+| 已配置且可访问 | 校验归属、根和键，冻结本次选择，读写使用同一位置。 |
+| 已配置但卷离线/不可读 | location_unavailable，保持原逻辑位置；不得使用较低优先级或本地 degraded 根代替（现有 `resolve_capture_job_root` 有本地分支，新记录必须在进入前拦截）。 |
+| 位置无效、不可信、登记不可验证 | 停止定位并报告不可用，禁止回退。来源登记暂不可用仍按 D-05 处理；来源未知与产物离线是不同状态。 |
 
-**不在本 change 内**：不做路径规范化、不重写历史 payload、不迁移任何产物目录。
+历史记录缺少新字段时，通过其既有 ArtifactRef/manifest、已登记的 Job/Take/Session 位置或原 Job ID 的受控输出目录查找已发布产物。仅在可独立证明登记归属并符合受控根时兼容旧位置；仅有旧 metadata 路径不足以取得信任。已发布的历史 degraded 产物可按原标记读取，不能冒充原外接卷产物。保留既有公共逻辑引用和受权限控制的读入口，HTTP 不返回内部路径、根 ID 与内部定位结构。
 
-### D-12 来源状态公共投影与历史归属
+**回滚**：旧版本可以读取原业务字段和既有历史 ArtifactRef。旧 JobStore 写回可能丢弃新字段，故回滚前停新提交并排空/暂停依赖新记录的 Worker，保留新记录读取兼容层直至可安全处理。仅依赖新定位的 Job 由兼容读取层访问，不能承诺原二进制能读该字段。回滚演练检查已发布历史产物、逻辑引用与权限继续可用。
 
-`sourceSnapshot` 保持服务端内部字段。为让任务列表、录制历史和上传素材区分来源状态，公开 `AnalysisJobSummary` 增加有限投影 `sourceStatus`：
+### D-12 公共来源投影与统一素材归属
 
-| `sourceStatus` | 判定 | 对外归属 |
-|---|---|---|
-| `verified_recording` | 新任务有有效 recording snapshot，或旧声明完整一致且重新核验成功 | 提供规范化 `recordingSessionId`；只归入身份等价的录制 |
-| `upload` | 新任务创建时服务端明确确认无录制来源 | `recordingSessionId=null`；仅可归入匹配的上传 Video |
-| `unknown` | 历史快照缺失、声明冲突/不完整、重核验失败或来源登记不可用 | `recordingSessionId=null`；只留在一般任务列表，不归入录制或上传素材 |
+使用 D-03 同一服务端解析，向公共 `AnalysisJobSummary` 投影 `sourceStatus`、兼容 `recordingSessionId`、核验后允许公开的 Video/Take/slot 信息，以及可空 `sourceAssetRef = {kind, sourceId}`。服务端生成 sourceAssetRef 前须确认同一当前资产的完整关系，含双摄 Parent 全绑定，使用现有 Library ref：recording/sync_recording 为规范 Session ID，upload 为 Registry Video ID。类型和值均须匹配。客户端只比对该引用，不复刻凭证检查。单路子任务的归属和可见性沿用既有 Parent/Child 合同。
 
-后端 `GET /api/analysis/jobs?recording_session_id=...` 与前端 Library MUST 使用同一规范化规则；MUST NOT 用顶层或 metadata 字段的 OR 匹配，也 MUST NOT 采用“顶层优先”的客户端回退。公开摘要不得暴露完整 `sourceSnapshot`、可信存储根或绝对路径。历史任务的原始兼容字段可以保留，但来源归属只以该投影及规范化身份为准。
+| 来源 | 状态与准入 |
+|---|---|
+| 合法内部录制快照，或完整一致且重核验的历史录制声明 | verified_recording，可安全提供录制标识。只在当前资产关系经核验且可读时发出素材引用。 |
+| 已确认普通 Upload | upload，录制标识为空。仅登记 Video ID 可用并匹配时发出上传素材引用。 |
+| 历史冲突、缺失、无法证明或重核验暂不可用 | unknown，录制标识和素材引用为空；不猜测 Upload，仍可按 Job ID 使用原授权访问详情和自身结果/报告。 |
+
+`GET /api/analysis/jobs?recording_session_id=...` 只返回受现有授权约束、sourceStatus 为 verified_recording 且已确认录制引用匹配该 Session 的任务；同 ID 有录制类型歧义时不认领。Library 录制卡、上传卡、历史、活动任务及素材结果/报告入口使用同一引用。缺失新字段的旧响应按 unknown 兼容，仍能走一般任务页。素材选中 Job 必须有同一引用并符合现有可见性/可用性检查，不能把 unknown 伪装成素材结果。禁止使用原始顶层/metadata 的 OR、优先级兜底或视频路径猜测。素材归属结果不作为批量删除或清理的输入；既有录制批量清理有独立的服务端准入合同，本轮不改变其授权或候选集合。
+
+D-01 的允许字段投影覆盖 `routes_analysis.py` 创建、列表、进度/详情、取消、结果回退和报告，及 `routes_analysis_modules.py:104-111` 的 resume 和其他嵌套/复用任务摘要出口。覆盖响应模型和实际 JSON 旁路。自由 metadata、日志或递归结果不得旁路携带快照、来源审计、内部定位和本机绝对路径。
 
 ## Risks / Trade-offs
 
 | 风险 | 影响 | 缓解 |
 |---|---|---|
 | 来源判定过严导致复用率下降，重复计算增多 | 算力与等待时间上升（单摄 CPU 推理慢） | 这是 Q2 的**有意选择**：宁可多建，也不复用不可证任务。补齐来源字段只改善可追溯性；metadata 中其他签名字段仍可能让同源请求产生不同签名，本 change 不承诺提升复用率 |
-| `sourceSnapshot` 不进签名 → 同签名异来源共存 | 状态集合内出现多条等价候选 | D-02 的稳定排序 + D-03 逐字段等价把选择变成确定函数 |
+| `recordingSourceSnapshot` 不进签名 → 同签名异来源共存 | 状态集合内出现多条等价候选 | D-02 的稳定排序 + D-03 规范身份比较把选择变成确定函数 |
 | 全文枚举为 O(N) payload 扫描 | N 大时创建变慢 | 与既有 `find_by_signature` 同阶，本机 N=58；不新增索引（DDL 超范围），留作后续独立 change |
 | 历史库缺 `uq_take_source` | 可能出现同源多 Take | D-04 四态显式判定，`ambiguous` → 409，不依赖约束 |
-| 单摄 Take 无法进入 `take_context`（要求 2 路 provenance） | 误接会导致 `authoritative_sync_required` | D-06 明确单摄走新的四态解析；以测试固定 |
+| 单摄 Take 无法进入 `take_context`（要求 2 路 provenance） | 误接会导致 `authoritative_sync_required` | D-06 保留单摄登记校验并补齐四态；以测试固定 |
 | 409 化改变既有客户端行为 | 旧客户端可能把 409 当未知错误 | 前端按 `code` 判定；`analysisClient` 增加结构化 code（`src/services/analysisClient.ts:159`、`:475`） |
 | 内部可信上下文被误用为「绕过校验后门」 | 信任边界失守 | 构造点唯一、keyword-only 参数、不进 schema、不可由 metadata 伪造（D-07 第 1/6/7 条） |
 
@@ -329,12 +282,11 @@ class TrustedRecordingSource:
 
 1. **无迁移**。不新增表/列/索引，不改 SQLite schema，不移动文件。
 2. 部署顺序建议（Apply 阶段）：先上后端（来源核验 + 409 + 快照写入），再上前端（code 解析）。后端先行时旧前端会把 409 显示为通用错误，但不会误判成功 —— 这是可接受的降级。
-3. 回滚：回退代码即可。已写入 payload 的 `sourceSnapshot` 对回退后的代码是未知字段，`_model()` 解析容错（与既有「新增编排字段兼容读取」一致），旧任务不受影响。
+3. 回滚：按 D-11 保护依赖新字段的 Job，兼容读取原公共业务字段和既有历史产物。
 4. 历史 Job：不改写、不回填、不删除。来源快照或 provenance 缺失等价于 `unknown`，不得等同于显式 Upload 的 `none`；一致且可重新核验的旧声明可临时参与来源筛选，不可证明的仍不可复用。
 
 ## Open Questions
 
 - 无阻塞性未决项。以下为实现期需在 apply 时以测试固定的细节，不影响本轮 Propose 收口：
   - 来源核验服务的具体模块落点与函数命名（建议 `backend/app/services/recording_source_service.py`）。
-  - `sourceSnapshot.fingerprint` 的哈希输入字段顺序（需在实现时冻结并写测试，避免后续无意变更）。
   - 前端 `sourceStatus` 的 UI 文案与无障碍标签；API enum 值已固定，展示文案不改变三态语义。

@@ -7,7 +7,7 @@
 
 #### Scenario: 旧录制零 Take 允许 session-only
 
-- **WHEN** 请求声明的 Session 与 Video 关系可核实，且该 Session 名下查询成功但没有任何 CaptureTake
+- **WHEN** 请求声明的 Session 与 Video 关系可核实、请求未显式声明 Take，且该 Session 名下查询成功但没有任何 CaptureTake
 - **THEN** 系统 SHALL 创建任务，`captureTakeId` 为空，来源快照标记为已核实声明来源
 - **AND** MUST NOT 因缺少 Take 而拒绝该请求
 
@@ -45,11 +45,27 @@
 - **THEN** 系统 SHALL 将该来源归一化为一致的服务端快照
 - **AND** MUST NOT 要求客户端重复提交同一来源字段
 
+### Requirement: 单摄登记核验与双摄同步绑定兼容
+
+Modular 无权威同步绑定的单摄请求 SHALL 复用现有登记核验，并执行同一来源归一化。声明了权威同步绑定的双摄请求 MUST 继续验证原有同步版本、指纹和完整输入绑定。内部自动分析 SHALL 依照其可信上下文契约走同一归一化与冲突核验。
+
+#### Scenario: 无权威同步绑定的单摄 Modular
+
+- **WHEN** 单摄 Modular 请求没有 `source_binding`，该 Take 只登记了一路且与 Session、Video 和有声明的机位一致
+- **THEN** 系统 SHALL 按单摄的登记关系核验
+- **AND** MUST NOT 仅因登记只有一路而要求第二路 provenance
+
+#### Scenario: 双摄绑定仍要求完整输入
+
+- **WHEN** 双摄 Modular 请求声明权威同步 `source_binding`
+- **THEN** 系统 MUST 核验已确认同步版本、指纹及两个输入与登记的完整绑定
+- **AND** MUST NOT 因单摄兼容规则放行失配的双摄提交
+
 ### Requirement: Take 解析的四态语义
 
 系统 SHALL 把 Take 解析结果区分为四种互斥状态：查询成功且零条、恰好一条、多于一条、查询异常或存储不可访问。
 
-仅当结果为「零条」且 Session 与 Video 关系已核实时，请求 SHALL 允许 `session-only`。「多于一条」MUST 视为来源不唯一而拒绝；「查询异常」MUST 视为暂不可用而拒绝。系统 MUST NOT 把异常、超时、存储离线或多候选无法判定当作「没有 Take」。
+仅当请求未显式声明 Take、结果为「零条」且 Session 与 Video 关系已核实时，请求 SHALL 允许 `session-only`。「多于一条」MUST 视为来源不唯一而拒绝；「查询异常」MUST 视为暂不可用而拒绝。系统 MUST NOT 把异常、超时、存储离线或多候选无法判定当作「没有 Take」。
 
 唯一性 MUST 由有界读取（最多读取两条即可判定）的结果数量确定，MUST NOT 依赖数据库唯一约束，因为历史数据库可能不携带该约束。
 
@@ -157,7 +173,7 @@
 
 ### Requirement: 分析任务归属录制
 
-系统 MUST 在分析任务创建时记录所属的录制 session ID 与机位 slot，并在前后端任务摘要中同时提供可兼容读取的字段。
+系统 MUST 在创建时持久化服务端核验后的录制业务身份，并在公共摘要中投影 `sourceStatus` 与可空 `sourceAssetRef`。所有正式归属决策 MUST 使用同一服务端规范化解析；前端兼容字段仍可读取，但 MUST NOT 用作独立的归属依据。
 
 `recording_session_id` 与 `camera_slot` MUST 作为**可空字段**存在于 `AnalysisJobCreate`：字段存在性不等于必填。请求仅在声明录制来源时提供 `recording_session_id`；`camera_slot` MUST NOT 被改为必填，也 MUST NOT 单独作为来源申报。服务端 MUST NOT 用 `metadata.session_dir` 判断归属。
 
@@ -165,24 +181,26 @@
 
 - **WHEN** 分析任务通过录制→分析迷你面板创建
 - **THEN** `AnalysisJobCreate` MUST 提供 `recording_session_id` 与 `camera_slot` 两个**可空**字段
-- **AND** 后端 MUST 将**核验后**的来源同时写入任务顶层 `recordingSessionId`、`cameraSlot` 与 `metadata`，且两处 MUST 一致
-- **AND** 前端 `AnalysisJobSummary` SHALL 能读取 `recordingSessionId`、`cameraSlot` 以及旧任务缺失字段的 `undefined` 状态
+- **AND** 后端 MUST 将核验结果写入内部业务来源快照，兼容写入的任务顶层与 metadata 声明 MUST 一致
+- **AND** 公共 `AnalysisJobSummary` SHALL 安全投影 `sourceStatus = verified_recording` 与规范化 `recordingSessionId`，并保留可选公开 `cameraSlot`，并提供 `sourceAssetRef` 指向服务端已确认的录制素材。旧响应缺失投影字段时也 SHALL 可读
 
 #### Scenario: 单摄省略机位仍然合法
 
-- **WHEN** 单摄录制分析请求只提供 `recording_session_id`，不提供 `camera_slot`
-- **THEN** 系统 SHALL 正常创建任务，`cameraSlot` 为空
-- **AND** MUST NOT 因缺少 `camera_slot` 而拒绝
+- **WHEN** 单摄录制分析请求提供可核验的 Session 与 Video，未提供 `camera_slot`
+- **THEN** 系统 SHALL 正常创建任务，兼容请求机位字段可保持为空
+- **AND** 内部身份仅在登记能唯一确定机位时使用该规范值，不得使用默认视图标签补造机位
 
 #### Scenario: 按录制 session 过滤分析任务
 
 - **WHEN** 前端请求 `GET /api/analysis/jobs?recording_session_id=<sid>`
-- **THEN** 后端 SHALL 返回所有 `metadata.recording_session_id` 匹配的分析任务摘要
+- **THEN** 后端 SHALL 仅返回通过统一服务端归属判断、`sourceStatus = verified_recording` 且 `sourceAssetRef` 中的录制类型及 Session ID 与查询对象一致的任务摘要
+- **AND** MUST NOT 使用原始顶层与 metadata 字段的任一匹配或字段优先级判定归属
+- **AND** 来源冲突、无法证明或登记暂不可访问的历史 Job MUST 排除在录制筛选之外
 
 #### Scenario: 录制卡片展示关联分析任务
 
 - **WHEN** 录制任务卡片渲染且存在派生分析任务
-- **THEN** 卡片 SHALL 列出关联分析任务的状态与链接
+- **THEN** 卡片 SHALL 从同一已确认归属集合列出历史与活动任务的状态和链接，素材内分析结果及报告入口 SHALL 同样受该归属约束
 - **AND** 卡片 SHALL 不阻塞于无关联任务的录制
 
 #### Scenario: 历史任务字段缺失仍可展示
@@ -190,3 +208,16 @@
 - **WHEN** 前端读取不包含录制归属字段的历史分析任务
 - **THEN** 任务列表 SHALL 正常渲染文件、状态和时间信息
 - **AND** SHALL 隐藏录制来源专属控件而不是抛出运行时异常
+
+#### Scenario: 冲突历史 Job 不归属 A 或 B
+
+- **WHEN** 无内部来源快照的历史 Job 顶层声明 Session A，而 metadata 声明 Session B，客户端分别查询两场录制的任务
+- **THEN** 两次 Session 查询 SHALL 均排除该 Job，Library SHALL 不将其展示为任一录制的历史、活动任务、正式结果或报告
+- **AND** 一般任务列表 SHALL 投影 `sourceStatus = unknown`，该 Job 仍 SHALL 按自身 ID 读取原有结果和报告，遵循既有权限与产物可用性规则
+- **AND** 系统 MUST NOT 自动回填或修改历史 Job
+
+#### Scenario: 历史登记暂不可访问不认领任务
+
+- **WHEN** 无可信快照的历史 Job 需要复核，但来源登记暂不可访问
+- **THEN** 系统 SHALL 将归属判为 `unknown` 并排除在录制与上传素材归属之外
+- **AND** MUST NOT 把历史读取判为新创建请求的来源错误，仍 SHALL 保留按自身 ID 读取的能力
