@@ -128,6 +128,12 @@ Modular 无权威同步绑定的单摄请求 SHALL 复用现有登记核验，�
 - **WHEN** 任一来源错误被返回
 - **THEN** 响应体 MUST NOT 出现绝对路径、`session_dir` 或异常原文
 
+#### Scenario: Modular 绑定来源错误先于计划校验
+
+- **WHEN** Modular 提交的绑定或 metadata 显式声明了 Take，且旧计划校验也可能拒绝请求
+- **THEN** 重复来源声明冲突 SHALL 返回 409；一致的声明中 Take 不存在 SHALL 返回 404、登记暂不可访问 SHALL 返回 503
+- **AND** 有效 Take SHALL 继续进入既有的同步绑定及计划校验
+
 ### Requirement: 内部自动分析的可信来源上下文
 
 系统 SHALL 允许录制停止流程在进程内构造可信来源上下文，用于「视频已登记、最终 Session 快照尚未写盘」这一时刻的自动分析创建。

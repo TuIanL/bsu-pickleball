@@ -68,6 +68,12 @@
 - **THEN** 系统 SHALL 返回 `location_unavailable`
 - **AND** MUST NOT 回退到 Session、任务的低优先级路径或本地目录
 
+#### Scenario: 重启后根目录存在但卷身份不可证
+
+- **WHEN** 可信位置对应的外接卷未实际挂载、挂载点被另一卷占用，或原登记根已改变
+- **THEN** Worker 与读取端 SHALL 在创建任何目录或打开产物前核验原持久化根绑定和卷身份
+- **AND** 无法验证原卷时 MUST 返回 `location_unavailable` 并保留原位置
+
 #### Scenario: 没有可信持久化位置
 
 - **WHEN** CaptureTake、RecordingSession 和任务级可信持久化位置均不可用
@@ -91,3 +97,4 @@
 - **WHEN** 已有新任务的产物只能从新内部定位记录恢复，且计划回退 Worker 或 API
 - **THEN** 系统 SHALL 在回退前确认新 Worker 已完成或停止此类任务，并保留可读取该位置记录的兼容产物读取路径；无法保留时 MUST 延迟会中断此类产物访问的回退
 - **AND** MUST NOT 以客户端路径或无绑定的本地目录代替既有产物位置
+- **AND** 尚不能保留内部字段的旧 Worker、API 和维护进程 MUST NOT 更新依赖新定位的 Job。

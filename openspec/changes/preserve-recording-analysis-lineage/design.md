@@ -130,6 +130,8 @@ main 的 `JobStore._model()` 把 `payload_json` 校验为 `AnalysisJobSummary`�
 
 **请求声明冲突**：`AnalysisJobCreate` 顶层 `recording_session_id` / `camera_slot` / `videoId` 与 `metadata` 内对应来源声明先统一解析。两处均有同一概念且值冲突 → 409 `source_ownership_mismatch`，不得挑选其中一处。只在一处声明时，按该入口的契约归一化后仍须服务端核验；两处都未声明录制来源时才走 Upload。
 
+**Modular 错误顺序**：submit 在 `planner.plan()` 或预览哈希比较前统一检查顶层、metadata 和 `source_binding.take_id` 的重复声明。先拒绝互相矛盾的声明（409），再按 D-04 定位任一入口明确给出的 Take（缺失 404、查询异常 503）。随后沿用 Planner 的权威同步 revision、指纹、三元组及预览哈希校验完成绑定和计算计划；有效 Take 的已有同步准备/过期错误沿用各自契约。普通单摄无绑定时同样经过显式 Take 检查与登记验证。这样现有 `take_context` 内部缺失 Take 转为 `source_binding_invalid` 的 400 不会先于已批准的 404/503 对外契约。
+
 **HTTP 映射**：路由必须显式映射 `recording_source_required → 400`、`recording_source_not_found → 404`、`source_ownership_mismatch → 409`、`recording_source_unavailable → 503`，以及既有 `plan_preview_stale → 409`。来源查询中的已知数据库/存储异常须在来源服务转换为 `recording_source_unavailable`，不得落入通用 500 或默认 400；其他错误保留各自既有映射。
 
 **兼容**：
@@ -203,7 +205,7 @@ class TrustedRecordingSource:
 - **事务边界**：来源核验是纯读；不写业务表。创建 Job 的写入点保持既有位置（`_JOB_STORE.create_job` / `ArtifactStore.submit`），不新增跨库事务。Modular service 向 ArtifactStore 传已核验的内部记录；ArtifactStore 在现有控制面事务中解码候选为内部记录，用同一序列化器写 Job、计划及引用。返回选中的内部记录/ID，再由 HTTP 边界投影。不得在 SQLite 写锁内另起连接写控制面；外部登记只读，无法复核的旧候选跳过。
 - **并发**：`recordingSourceSnapshot` 在创建时一次写入且此后不变，不做条件更新，因此不引入新竞态。控制面既有 `BEGIN IMMEDIATE` + `insert_if_missing` 语义不变。
 - **Modular Job 复用**：`ArtifactStore.submit()` 在既有事务内枚举同 `plan_hash` 候选。普通提交仅可复用来源身份等价且状态为 `queued`、`running` 或 `succeeded` 的候选；先筛来源，再筛状态。不得因 `verified_metadata()` 已核验本次请求就跳过候选来源核验。
-- **Modular 版本关联**：`requestNewVersion=True` 跳过 Job 复用，但设置 `previousJobId` 前仍必须筛选来源等价候选；按不可变时间与 Job ID 稳定选择同源前序任务。不存在同源签名/计划前序时省略 `previousJobId`、从版本 1 开始。Legacy 同样不能把异源候选写为前序；版本关联沿用各引擎既有状态准入，普通复用按 D-02 状态集合。Upload 的两种选择均需要同一非空 Registry Video ID。
+- **Modular 版本关联**：`requestNewVersion=True` 跳过 Job 复用，但设置 `previousJobId` 前仍必须筛选来源等价候选；按不可变时间与 Job ID 稳定选择同源前序任务。不存在同源签名/计划前序时省略 `previousJobId`、从版本 1 开始。Legacy 主规格已有新版本关系场景，但当前单摄 `mock_analysis.py:325-359` 只跳过去重。实施时从 D-02 的同输入/配置签名、同源且可复用状态集合按同一排序取前序，始终新建并设置版本号与前序。同源合格前序缺失时从版本 1 开始。Modular 前序维持当前可引用所有状态的语义，普通提交仍限定三种可复用状态。Upload 的两种选择均需要同一非空 Registry Video ID。
 - **双摄 Parent 来源身份**：双摄快照记录既有 `validate_binding` 核验过的完整三元组集合；第二路登记 Video 或任何绑定成员变化时，Parent 不得复用。
 - **plan_hash / 节点缓存**：`modular_v1` 的 `plan_hash` 算法、ArtifactStore 节点发布记录和既有缓存键完全不变。`recordingSourceSnapshot`、Session/Take 身份不得加入 `plan_hash` 或计算缓存键；只有现有缓存合同判定实际输入等价时才可共享计算产物。共享计算结果不合并 Job 身份或来源血缘。
 - **Status quo**：`is_runnable` 的判定、`claim_next` 的选择、worker 心跳与租约全部不改。
@@ -239,7 +241,11 @@ class TrustedRecordingSource:
 
 `trustedArtifactLocation` 采用受控 `storageId` 与根内 `relativeKey`，附 Job ID、核验的 Session/Take/Video 或绑定集合身份摘要。来源服务提供已验证关系，StorageService 从服务端登记的 Take 位置、Session 位置（含内部停录服务掌握的服务器位置）或为该 Job 配置的受控输出根计算定位，始终由 StorageService 验证根和相对键。Modular 复用既有 ArtifactStore 目录/manifest 逻辑位置，Job 定位只负责 Job 级产物，不能覆盖节点 manifest 的存储 ID、发布或缓存规则。
 
-第一次写入 Job payload 时冻结所选位置，包含 pending 产物也能确定的稳定 Job 相对键，在 Worker 可见前持久化。状态更新保留此键。Worker 重启通过 JobStore 读回内部记录，按 Job ID 和来源绑定校验，再解析受控 storageId 与相对键。已写入的归属和已发布产物定位不因登记表补配、卷变更而悄悄换根；不一致时返回不可用。读操作不创建目录。解析必须限制在服务端配置/登记根以内，拒绝绝对键、父目录穿越、符号链接逃逸及未知根。HTTP 的 session_dir 不用于打开、派生、写入或回退，也不会被复制成定位记录；其作为兼容签名输入仍按原算法处理。
+**重启后的根解析**：Legacy 的 storageId 是带类型的稳定引用。Take 根指向已验证 Take ID 及其现有持久化存储字段，Session 根指向 Session 类型和 ID 的服务端登记记录，配置根以 StorageService 配置中的稳定根槽位解析。停录触发前已有创建 Session 时持久化的存储位置（session_service.py:177–196），即使最终 Video 关联尚未写出，也可用 D-07 核验的本次 Video 及该稳定存储登记建立绑定。Worker 只用该持久化位置核对根，来源绑定用 Job 内部可信记录，保持先触发后落盘的顺序。位置登记确实不能核验时报告暂不可用。保留完整定位证据的服务器写入发生在 Job 排队前；会话后续落盘顺序沿用 D-07。
+
+记录冻结根槽位、服务器登记位置的规范摘要及外接根的预期卷标识。外接标识来自服务端读取的持久卷 UUID 或已配置且可验证的挂载源标识；不能用目录存在、卷显示名或只在当前启动有效的设备号代替。重启时从同一个 Take/Session 登记或配置槽位重建根，核对持久化摘要，并向 OS 查询真实挂载和卷标识。在执行 mkdir 或打开文件前确认挂载及容器路径；空挂载目录、替换卷、找不到原映射或无法证明匹配均是 location_unavailable，不重新分配根。无持久卷证据的历史位置按下文受控兼容处理，不为旧挂载补造事实。Modular 共享节点继续用 ArtifactStore 自己的注册表；独立 Job 级配置根可沿用其校验模式。
+
+第一次写入 Job payload 时冻结所选位置，包含 pending 产物也能确定的稳定 Job 相对键，在 Worker 可见前持久化。状态更新保留此键。Worker 重启通过 JobStore 读回内部记录，按 Job ID 和来源绑定校验，再解析受控 storageId 与相对键。已写入的归属和已发布产物定位不因登记表补配、卷变更而悄悄换根；不一致时返回不可用。读操作不创建目录。Legacy dispatcher 的 `analysis_executor_dispatch.py:151–158` 目前直接用 `metadata.session_dir` 注册根，必须切换为内部记录解析。所有新 Job 的执行/写入、报告/结果、素材导出及运行轨迹读取统一经过此解析器，先于旧注册、本地 fallback 和 mkdir。解析必须限制在服务端配置/登记根以内，拒绝绝对键、父目录穿越、符号链接逃逸及未知根。HTTP 的 session_dir 不用于打开、派生、写入或回退，也不会被复制成定位记录；其作为兼容签名输入仍按原算法处理。
 
 | 状态 | 规则 |
 |---|---|
@@ -250,7 +256,7 @@ class TrustedRecordingSource:
 
 历史记录缺少新字段时，通过其既有 ArtifactRef/manifest、已登记的 Job/Take/Session 位置或原 Job ID 的受控输出目录查找已发布产物。仅在可独立证明登记归属并符合受控根时兼容旧位置；仅有旧 metadata 路径不足以取得信任。已发布的历史 degraded 产物可按原标记读取，不能冒充原外接卷产物。保留既有公共逻辑引用和受权限控制的读入口，HTTP 不返回内部路径、根 ID 与内部定位结构。
 
-**回滚**：旧版本可以读取原业务字段和既有历史 ArtifactRef。旧 JobStore 写回可能丢弃新字段，故回滚前停新提交并排空/暂停依赖新记录的 Worker，保留新记录读取兼容层直至可安全处理。仅依赖新定位的 Job 由兼容读取层访问，不能承诺原二进制能读该字段。回滚演练检查已发布历史产物、逻辑引用与权限继续可用。
+**回滚**：旧版本可以读取原业务字段和既有历史 ArtifactRef。旧 JobStore 写回可能丢弃新字段，故回滚前停新提交并排空/暂停依赖新记录的 Worker，阻止所有旧写入进程接触含新字段的记录，包括旧 API 的取消、重试、重存和后台维护。发布切换前确认新版写入口保留字段，或把这些记录隔离为只读并保留新读取兼容层。仅依赖新定位的 Job 由兼容读取层访问，不能承诺原二进制能读该字段。回滚演练检查已发布历史产物、逻辑引用与权限继续可用。
 
 ### D-12 公共来源投影与统一素材归属
 

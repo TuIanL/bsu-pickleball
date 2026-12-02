@@ -1,6 +1,6 @@
 # 验收矩阵：preserve-recording-analysis-lineage
 
-共 67 项，编号 A-01～A-67。A-11 / A-12 / A-13 / A-17 / A-19 为按 DEC-014 增补（标 ★）。本矩阵列出 Apply 后的计划验收，本轮无实施验收结果。
+共 68 项，编号 A-01～A-68。A-11 / A-12 / A-13 / A-17 / A-19 为按 DEC-014 增补（标 ★）。本矩阵列出 Apply 后的计划验收，本轮无实施验收结果。
 
 | ID | 场景 | 触发条件 | 期望结果 | 任务 | 级别 |
 |---|---|---|---|---|---|
@@ -11,7 +11,7 @@
 | A-05 | 声明的登记对象不存在 | 分别提交不存在的 Session、Video 或显式 Take ID | HTTP 404 `recording_source_not_found`；不创建 Job | 2.2 2.3 | E1/E2a |
 | A-06 | Video 不属于该 Session | Session 与 Video 均存在，Video 不在该 Session 登记视频集合内 | HTTP 409 `source_ownership_mismatch`；不创建 Job | 1.2 2.2 2.3 | E1/E2a |
 | A-07 | Take 与 Session 不匹配 | Take 存在但不属于请求 Session | HTTP 409 `source_ownership_mismatch`；不创建 Job | 1.2 2.2 2.3 | E1/E2a |
-| A-08 | 来源登记或已登记存储不可访问 | 注入创建时 DB 查询异常/超时；另设已有任务所登记的卷离线 | 新请求返回 HTTP 503 `recording_source_unavailable`；已有产物读取返回 `location_unavailable`。无零 Take 降级或本地回退 | 1.3 1.5 2.2 2.3 | E1/E2a |
+| A-08 | 来源登记或已登记存储不可访问 | 向有/无 Modular 权威绑定和 Legacy 的创建入口注入登记查询异常/超时；另设已有任务所登记的卷离线 | 新请求返回 HTTP 503 `recording_source_unavailable`；已有产物读取返回 `location_unavailable`。无零 Take 降级或本地回退 | 1.3 1.5 2.2 2.3 | E1/E2a |
 | A-09 | 未显式声明 Take 且查询确认零 Take | 请求没有 `capture_take_id`；Take 查询成功返回零条；Session↔Video 已核实 | 允许 session-only，`captureTakeId=null`、已核实声明来源。查询异常或显式 Take ID 不适用此路径 | 1.3 2.1 | E1/E2a |
 | A-10 | 唯一 Take 被补齐 | 该 Session 恰有 1 个 Take，登记 Video 与输入匹配；对照组 Track 的 `video_id` 分别为空和不匹配 | 唯一 Take 被补齐；Track 空 Video 不产生冲突，非空且不一致才按原规则拒绝 | 1.1 1.2 | E1/E2a |
 | A-11 ★ | 异源或冲突首条不遮挡同源候选 | 构造 3 条同签名记录：Job A 顶层 Session 与 metadata 冲突；Job B 已重新核验同源；Job C 异源 | 跳过 A 和 C，复用 B。候选多于查询首条，且不得改写候选 | 1.2 3.1 3.3 3.5 | E1/E2a |
@@ -38,16 +38,16 @@
 | A-32 | 一致的旧来源声明可重核验 | 历史 Job 无业务快照，完整旧声明一致且 Session/Video/Take 重核验通过 | 可参与同源比较并得到已验证公共投影；旧载荷未回填 | 1.4 3.5 3.6 6.6 | E1/E2a |
 | A-33 | 冲突或不可证旧声明保持未知 | 历史 Job 顶层与 metadata 声明冲突、来源声明全缺失或 fingerprint 与规范身份不符 | `sourceStatus=unknown`；不复用且不归入任一录制历史；一般任务列表仍可读取 | 3.5 3.6 6.3 6.7 | E1/E2a |
 | A-34 | 审计字段不参与业务身份 | 规范身份相同，但 provenance 与 declaredBy 不同 | 判定相等、fingerprint 一致；slot 规范化详见 A-60 | 3.5 3.6 | E1 |
-| A-35 | 新请求重复来源字段冲突 | 顶层与 metadata 同时声明不同 Session 或机位 | HTTP 409 `source_ownership_mismatch`；不创建 Job，不任选字段 | 1.6 2.2 2.3 | E1/E2a |
+| A-35 | 新请求重复来源字段冲突 | 分别用顶层/metadata 的 Session 或机位冲突，以及 Modular 权威绑定与 metadata 的 Take 冲突 | HTTP 409 `source_ownership_mismatch`；不创建 Job，不任选字段 | 1.6 2.2 2.3 | E1/E2a |
 | A-36 | 单入口声明可归一化 | 只在一个契约允许入口声明完整来源，其他重复字段未提供 | 服务端核验后归一化并创建任务；不强制客户端重复提交字段 | 1.6 2.1 | E1/E2a |
-| A-37 | 显式 Take 不存在不降级 | Session/Video 有效，显式 `capture_take_id` 不存在 | HTTP 404 `recording_source_not_found`；没有 session-only Job | 1.6 2.2 2.3 | E1/E2a |
+| A-37 | 显式 Take 不存在不降级 | Session/Video 有效，metadata 中的显式 Take 或 Modular 权威绑定中的 Take 不存在 | HTTP 404 `recording_source_not_found`；没有 session-only Job，Modular 在进入计划校验前返回来源错误 | 1.6 2.2 2.3 | E1/E2a |
 | A-38 | 任务摘要投影三态 | 读取已核实录制、明确 Upload、来源不可证旧 Job | 分别返回 `verified_recording`/`upload`/`unknown`；`sourceAssetRef` 与服务端归属一致，非录制状态的 `recordingSessionId` 为空；内部字段不可见 | 6.6 6.7 | E1/E2a |
 | A-39 | A/B Session 过滤均排除冲突 Job | 历史 Job 无合法快照，顶层 Session=A，metadata Session=B；分别查 A 与 B 的列表 | 两者都排除该 Job；真正同源者仍返回。读后原 payload 无变化 | 6.5 6.6 6.7 | E2a |
 | A-40 | 前端素材入口统一使用公共归属投影 | Recording 卡片及工作区加载同源、异源、冲突 Job，其中包含活动任务及结果 | 列表和直达工作区与后端过滤一致；素材卡、历史、活动、结果、报告只认领投影与当前素材匹配的 Job | 6.3 6.5 6.7 | E1/E2a/E2b |
 | A-41 | 上传素材按 Video Registry 归属 | 上传素材候选含明确 Upload、已核实录制和无证明的旧 Job | 仅 `sourceStatus=upload` 且 `sourceAssetRef` 匹配当前 Video 的 Job 出现在上传历史和活动任务中 | 6.5 6.6 6.7 | E1/E2a |
 | A-42 | Take 路径缺失时使用 Session 路径 | Take 没有持久化路径值，所属 Session 有可用服务端路径 | 只读解析器使用 Session 路径；不读取 HTTP `metadata.session_dir` | 1.5 | E1/E2a |
 | A-43 | 服务端 Job 位置创建时落盘 | Take/Session 均无位置，新的 Job 有受控存储 ID 与相对键 | Job 创建时 `trustedArtifactLocation` 与 Job、已核验来源一并持久化；状态更新后可重读并定位 | 1.4 1.5 | E2a |
-| A-44 | 已登记外接卷离线不回退 | 首个已登记位置的卷离线，较低层位置或本地目录有效 | 返回 `location_unavailable`；不使用低优先级或本地目录 | 1.5 | E1/E2a |
+| A-44 | 已登记外接卷离线不回退 | 首个已登记位置的卷离线，挂载点目录仍存在或较低层位置有效 | 返回 `location_unavailable`；不使用低优先级或本地目录 | 1.5 | E1/E2a |
 | A-45 | 缺失所有可信位置 | Take、Session 和 Job 均无合法可用位置 | 返回 `location_unavailable`，不以请求字段推导路径 | 1.5 | E1 |
 | A-46 | 客户端路径不能成为可信位置 | HTTP metadata 指向其他绝对目录，创建并重新读取 Job | 实际打开、写入、读取位置不受影响；持久化 `trustedArtifactLocation` 来自服务端，不能从原 metadata 回退 | 1.5 4.4 | E2a |
 | A-47 | Worker 重启恢复可信位置 | 临时 SQLite/存储根创建 Job 后重启 Worker，删除进程内上下文 | Worker 仅凭持久化的 Take、Session 或内部 Job 位置恢复产物定位；离线仍返回 `location_unavailable` | 1.4 1.5 4.2 | E2a |
@@ -60,8 +60,8 @@
 | A-54 | 客户端伪造来源状态和内部记录 | 顶层及 metadata 传伪造的业务快照、可信位置、`sourceStatus`、`sourceAssetRef`，并请求认领未核实录制 | 伪造字段被拒绝或忽略；归属和位置完全取自登记及服务端。错误详情也无内部信息 | 2.2 4.1 4.4 6.6 6.7 | E1/E2a |
 | A-55 | 冲突 Job 仍能按自身 ID 读取 | 使用 A-39 的 Job，并查询一般任务列表、Job ID 详情及合法结果/报告 | Job 仍可按原权限独立访问，状态为 unknown、归属为空；任何素材入口都不认领它，历史 payload 无变化 | 6.3 6.5 6.6 6.7 | E1/E2a/E2b |
 | A-56 | 合法 session-only 录制定位 | Take 搜索成功且返回零个，Session↔Video 核验成功，Session 有可信位置 | 创建成功并使用 Session 登记位置，保留 session-only 关系；与 Take 路径未配置情形 A-42 均有覆盖 | 1.3 1.5 2.1 | E2a |
-| A-57 | 无效位置和历史路径受控 | 首个登记位置无效、越界、不可信或与 Job/来源不匹配；另用旧 payload 植入裸 metadata 路径 | 无效位置拒绝并返回 `location_unavailable`，不回退。有受控历史证据者仍能访问原产物，裸历史路径不能升级为可信位置 | 1.4 1.5 | E1/E2a |
-| A-58 | 回滚前既有产物保持可读 | 取临时库中的旧 Job/受控历史产物并创建新 Job，切回旧 Reader/对应发行版读取测试夹具，并核对切换期间新版 Job 的读路径 | 旧 Reader 仍能读取旧 Job 的受控产物。若新版任务只可通过新定位读取，保留兼容 Reader 并排空 Worker，直至已有访问可由旧版本证明兼容；不得删除或迁移旧产物 | 1.4 1.5 | E2a |
+| A-57 | 无效位置和历史路径受控 | 首个登记位置无效、越界、原根变更、同路径替换卷或与 Job/来源不匹配；另用旧 payload 植入裸 metadata 路径 | 无效位置拒绝并返回 `location_unavailable`，不回退。有受控历史证据者仍能访问原产物，裸历史路径不能升级为可信位置 | 1.4 1.5 | E1/E2a |
+| A-58 | 回滚前既有产物保持可读 | 取临时库中的旧 Job/受控历史产物并创建新 Job，切回旧 Reader/对应发行版读取测试夹具，并核对切换期间新版 Job 的读路径 | 旧 Reader 仍能读取旧 Job 的受控产物。若新版任务只可通过新定位读取，保留兼容 Reader 并排空 Worker；隔离旧取消、重试、重存和维护进程，核对新版记录字段没有被旧写入抹掉，直至已有访问可由旧版本证明兼容；不得删除或迁移旧产物 | 1.4 1.5 | E2a |
 | A-59 | Modular 单摄不进入双路同步校验 | 合法单摄请求无 `source_binding` 且登记为单路；另测带权威双摄绑定及 D-07 内部入口 | 单摄复用既有登记归属检验，通过时无需双路 provenance；双摄继续核验权威绑定；内部入口凭登记上下文并保持停录门控 | 2.1 4.1 4.2 5.2 | E1/E2a |
 | A-60 | 规范 slot 后才计算指纹 | 同一 Video 一侧省略 slot、一侧显式，登记唯一指向某机位；对照组无法唯一核实或显式互相冲突 | 唯一场景先归一为同一业务身份并得到相同 fingerprint；不以原始机位字段哈希否决合法等价；无唯一证明时保留未指定、不得与已指定机位假装一致 | 3.5 3.6 5.1 | E1 |
 | A-61 | 三种可复用状态并存的稳定选择 | 候选覆盖全部六种状态，`queued`/`running`/`succeeded` 同源且等价，含并列创建时间。扰动更新时间/枚举顺序，重启后再次提交 | 排除 failed/canceled/interrupted。按 `(createdAt DESC, id DESC)` 选首条，状态无排序权重，更新时间和枚举顺序不影响结果 | 3.1 3.2 3.3 | E1/E2a |
@@ -71,6 +71,7 @@
 | A-65 | 完整枚举与签名算法边界 | 设置大量候选，异源/不可复用者位于前段；对照只切换内部快照和切换参与旧算法的规范化 metadata | 完整枚举找到后续合法候选。增内部快照不改变同一计算/签名输入，规范化 metadata 可能产生不同的新 Legacy 签名；旧签名保持原值 | 1.4 3.1 3.2 3.4 3.7 | E1 |
 | A-66 | 已有签名和计算合同回归 | 分别改变有效配置、名册/回合、模块未消费的上下文字段 | Legacy 仍区分现有签名规定的配置和 roster/context 改动；Modular 未消费字段维持计算计划与节点缓存语义，复用仍须业务身份等价 | 3.2 3.4 3.7 3.8 | E1 |
 | A-67 | Modular 事务一致性 | 对同计划同源和异源并发提交，另对写入环节注入失败 | 同源复用和异源分离受既有事务保护；不留下半写的内部记录或跨来源前序，下一次重试按持久化记录判定 | 3.7 3.8 | E2a |
+| A-68 | Legacy 显式新版本关系 | 同输入/配置签名存在较新的异源、不可复用状态旧任务，以及合格同源候选；随后只保留异源候选复测 | 始终新建；选择排序首位的合格同源前序并递增版本；无合格前序时省略 previousJobId 并从版本 1 开始 | 3.1 3.2 3.3 3.4 7.1 | E1/E2a |
 
 ## 级别与执行环境
 
