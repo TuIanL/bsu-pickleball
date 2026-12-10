@@ -76,7 +76,9 @@ npm run app:stop
 ```
 
 On macOS, you can also double-click `start-pickleball.command` and
-`stop-pickleball.command` in the repository root.
+`stop-pickleball.command` in the repository root. The services started by
+`start-pickleball.command` are detached from its Terminal window, so closing
+that window leaves the site running; use `stop-pickleball.command` to stop it.
 
 The local startup script generates a fresh `PICKLEBALL_API_TOKEN` when one is
 not supplied and passes it only to the API, worker, and Vite server process.

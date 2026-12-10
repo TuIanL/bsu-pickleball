@@ -83,6 +83,8 @@ macOS 用户也可使用根目录的便捷脚本双击启动/停止：
 - `start-pickleball.command`
 - `stop-pickleball.command`
 
+启动完成后可以直接关闭 `start-pickleball.command` 打开的终端窗口（点红色按钮或「终止」都行），网站会继续运行；要停止请双击 `stop-pickleball.command`。
+
 ### 配置
 
 后端所有配置通过 `PICKLEBALL_` 前缀的环境变量覆盖，默认值定义在 `backend/app/core/config.py`。常用配置项：
