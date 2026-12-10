@@ -1,3 +1,5 @@
+> **状态：搁置（2026-12-09）**。负责人决定先完成 Windows 单机 v1.0 可用版，本 change 保留但暂不推进，v1.0 之后再评估。对应 Notion 任务状态为「搁置」。
+
 ## Why
 
 动作分类模型已经在独立仓库训练完成（baseline4 四类，XGBoost Fold-macro 0.606），但主系统里 `stroke.classify` 至今仍是 `analysis_runtime` 的 **planned** 能力，`ShotEvent.stroke_type` 字段存在却从未写入。要在系统里看到"这一拍是什么动作"，目前只能人工在仓库外跑脚本，无法在产品界面复现，也无法对历史分析任务回放。
