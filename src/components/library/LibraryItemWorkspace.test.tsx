@@ -1,3 +1,4 @@
+import { importedDualSource } from "../../test/prerecordedImportFixture";
 import { afterEach, describe, expect, it, vi, type Mock } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { LibraryItemViewModel } from "../../services/libraryAdapter";
@@ -6,7 +7,7 @@ import { parseLocation } from "../../app/router";
 import type { NavigateFn } from "../../app/navigationTypes";
 
 function RoutedLibraryItemWorkspace(props: {
-  kind: "upload" | "recording" | "sync_recording";
+  kind: LibraryItemViewModel["ref"]["kind"];
   sourceId: string;
   view: "overview" | "video" | "analysis" | "trajectory" | "landing" | "report" | "technical";
   onNavigate: NavigateFn;
@@ -37,6 +38,7 @@ vi.mock("../../services/analysisClient", () => ({
   deleteAnalysisJob: vi.fn().mockResolvedValue({ job_id: "job-1", status: "deleted" }),
   cancelAnalysisJob: vi.fn().mockResolvedValue({ id: "job-1", status: "processing" }),
   getAnalysisResult: vi.fn().mockResolvedValue(null),
+  getVideoStreamUrl: (id: string) => `/video/${id}`,
 }));
 
 vi.mock("../../pages/VisionPage", () => ({
@@ -367,4 +369,38 @@ it("redirects an owned module deep link with a library return and never loads a 
   await waitFor(() => expect(onNavigate).toHaveBeenCalledWith(expect.stringContaining("/analysis/module-1?return="), { replace: true }));
   expect(onNavigate.mock.calls[0][0]).toContain(encodeURIComponent("/library/upload/video-1?view=overview"));
   expect(getAnalysisResult).not.toHaveBeenCalled();
+});
+
+it("导入素材概览展示两路预览、原始路径和分析历史", async () => {
+  const onNavigate = vi.fn();
+  (resolveLibraryItemByRef as Mock).mockResolvedValue(item({
+    ref: { kind: "prerecorded", sourceId: importedDualSource.take_id },
+    sourceType: "prerecorded",
+    primaryAnalysisJobId: "parent-a",
+    analysisHistoryCount: 1,
+    analysisJobs: [{ id: "parent-a", analysisKind: "multiview", status: "completed", createdAt: "2026-12-11" }],
+    importSource: importedDualSource,
+  }));
+  const { container, rerender } = render(
+    <RoutedLibraryItemWorkspace kind="prerecorded" sourceId={importedDualSource.take_id} view="overview" onNavigate={onNavigate} />,
+  );
+
+  expect(await screen.findByText("导入来源")).toBeTruthy();
+  expect(screen.getByText(/导入时间/)).toBeTruthy();
+  expect(screen.getByText("a.mp4")).toBeTruthy();
+  expect(screen.getByText("/source/a.mp4")).toBeTruthy();
+  expect(screen.getByText("b.mov")).toBeTruthy();
+  expect(screen.getByText("/source/b.mov")).toBeTruthy();
+  expect(screen.getByRole("heading", { name: "底线机位" })).toBeTruthy();
+  expect(screen.getByRole("heading", { name: "侧边机位" })).toBeTruthy();
+  expect([...container.querySelectorAll("video source")].map((source) => source.getAttribute("src"))).toEqual(["/video/imp-a", "/video/imp-b"]);
+  expect(screen.getByText("历史分析任务")).toBeTruthy();
+  expect(screen.queryByRole("button", { name: /合并|A 机位分析|B 机位分析/ })).toBeNull();
+
+  fireEvent.click(screen.getByRole("button", { name: "双摄协同分析" }));
+  expect(onNavigate).toHaveBeenCalledWith(
+    `/capture/takes/${importedDualSource.take_id}/analyze?return=${encodeURIComponent(`/library/prerecorded/${importedDualSource.take_id}?view=overview`)}`,
+  );
+  rerender(<RoutedLibraryItemWorkspace kind="prerecorded" sourceId={importedDualSource.take_id} view="video" onNavigate={onNavigate} />);
+  expect(container.querySelectorAll("video")).toHaveLength(2);
 });

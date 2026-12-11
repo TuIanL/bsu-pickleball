@@ -1,3 +1,13 @@
+import type {
+  ImportedDualSource,
+  PrerecordedImportJob,
+  PrerecordedImportPatch,
+  PrerecordedImportRequest,
+  PrerecordedImportStart,
+  PrerecordedPrecheck,
+  PrerecordedPrecheckRequest,
+  PrerecordedSlot,
+} from "../types/prerecordedImport";
 import { demoAnalysisReport } from "../data/demoData";
 import type { ModularRunManifest } from "../types/report";
 import type {
@@ -147,6 +157,7 @@ export interface VidatImportPreview {
 
 export interface AnalysisApiErrorInfo {
   backendDetail?: string;
+  detail?: unknown;
   causeMessage?: string;
   isNetworkError: boolean;
   message: string;
@@ -158,6 +169,7 @@ export interface AnalysisApiErrorInfo {
 
 export class AnalysisApiError extends Error {
   readonly backendDetail?: string;
+  readonly detail?: unknown;
   readonly causeMessage?: string;
   readonly isNetworkError: boolean;
   readonly path: string;
@@ -169,6 +181,7 @@ export class AnalysisApiError extends Error {
     super(info.message);
     this.name = "AnalysisApiError";
     this.backendDetail = info.backendDetail;
+    this.detail = info.detail;
     this.causeMessage = info.causeMessage;
     this.isNetworkError = info.isNetworkError;
     this.path = info.path;
@@ -180,6 +193,14 @@ export class AnalysisApiError extends Error {
 
 export function isAnalysisApiError(error: unknown): error is AnalysisApiError {
   return error instanceof AnalysisApiError;
+}
+
+export function getAnalysisApiErrorDetail(error: unknown): Record<string, unknown> | undefined {
+  if (!isAnalysisApiError(error)) return undefined;
+  const { detail } = error;
+  return detail && typeof detail === "object" && !Array.isArray(detail)
+    ? detail as Record<string, unknown>
+    : undefined;
 }
 
 interface StoredJob {
@@ -472,7 +493,7 @@ function stringifyBackendDetail(detail: unknown): string | undefined {
   return String(detail);
 }
 
-async function parseErrorBody(response: Response): Promise<string | undefined> {
+async function parseErrorBody(response: Response): Promise<{ backendDetail?: string; detail?: unknown }> {
   const contentType = response.headers.get("content-type") ?? "";
 
   try {
@@ -483,27 +504,29 @@ async function parseErrorBody(response: Response): Promise<string | undefined> {
         && typeof payload === "object"
         && "code" in payload
       ) {
-        return JSON.stringify(payload);
+        return { backendDetail: JSON.stringify(payload), detail: payload.detail };
       }
-      return (
-        stringifyBackendDetail(payload.detail) ??
-        stringifyBackendDetail(payload.message) ??
-        stringifyBackendDetail(payload.error) ??
-        stringifyBackendDetail(payload)
-      );
+      return {
+        backendDetail: stringifyBackendDetail(payload.detail) ??
+          stringifyBackendDetail(payload.message) ??
+          stringifyBackendDetail(payload.error) ??
+          stringifyBackendDetail(payload),
+        detail: payload.detail,
+      };
     }
 
     const text = await response.text();
-    return text.trim() || undefined;
+    return { backendDetail: text.trim() || undefined };
   } catch {
-    return undefined;
+    return {};
   }
 }
 
 async function throwResponseError(path: string, url: string, response: Response): Promise<never> {
-  const backendDetail = await parseErrorBody(response);
+  const { backendDetail, detail } = await parseErrorBody(response);
   throw new AnalysisApiError({
     backendDetail,
+    detail,
     isNetworkError: false,
     message: backendDetail
       ? `Analysis API ${response.status} ${response.statusText}: ${backendDetail}`
@@ -1424,6 +1447,74 @@ export async function getDefaultStorageLocation(): Promise<{ storage_root: strin
 
 export async function pickStorageLocation(): Promise<StorageLocation> {
   return requestJson<StorageLocation>("/api/storage/pick", { method: "POST" });
+}
+
+const PRERECORDED_IMPORTS_PATH = "/api/prerecorded-imports";
+
+function prerecordedImportJobPath(jobId: string): string {
+  return `${PRERECORDED_IMPORTS_PATH}/jobs/${encodeURIComponent(jobId)}`;
+}
+
+function prerecordedImportPath(takeId: string): string {
+  return `${PRERECORDED_IMPORTS_PATH}/${encodeURIComponent(takeId)}`;
+}
+
+export function pickPrerecordedImportFile(slot: PrerecordedSlot): Promise<{ canceled: boolean; path: string }> {
+  return requestJson(`${PRERECORDED_IMPORTS_PATH}/pick-file`, {
+    method: "POST",
+    body: JSON.stringify({ slot }),
+  });
+}
+
+export function getPrerecordedImportDefaults(): Promise<{ storage_root: string; source: "last_import" | "default" }> {
+  return requestJson(`${PRERECORDED_IMPORTS_PATH}/defaults`);
+}
+
+export function precheckPrerecordedImport(req: PrerecordedPrecheckRequest): Promise<PrerecordedPrecheck> {
+  return requestJson(`${PRERECORDED_IMPORTS_PATH}/precheck`, {
+    method: "POST",
+    body: JSON.stringify(req),
+  });
+}
+
+export function startPrerecordedImport(req: PrerecordedImportRequest): Promise<PrerecordedImportStart> {
+  return requestJson(PRERECORDED_IMPORTS_PATH, {
+    method: "POST",
+    body: JSON.stringify(req),
+  });
+}
+
+export async function getActivePrerecordedImportJob(): Promise<PrerecordedImportJob | null> {
+  const { job } = await requestJson<{ job: PrerecordedImportJob | null }>(`${PRERECORDED_IMPORTS_PATH}/jobs/active`);
+  return job;
+}
+
+export function getPrerecordedImportJob(jobId: string): Promise<PrerecordedImportJob> {
+  return requestJson(prerecordedImportJobPath(jobId));
+}
+
+export function cancelPrerecordedImportJob(jobId: string): Promise<PrerecordedImportJob> {
+  return requestJson(`${prerecordedImportJobPath(jobId)}/cancel`, { method: "POST" });
+}
+
+export async function listPrerecordedImports(): Promise<ImportedDualSource[]> {
+  const { items } = await requestJson<{ items: ImportedDualSource[] }>(PRERECORDED_IMPORTS_PATH);
+  return items;
+}
+
+export function getPrerecordedImport(takeId: string): Promise<ImportedDualSource> {
+  return requestJson(prerecordedImportPath(takeId));
+}
+
+export function updatePrerecordedImport(takeId: string, patch: PrerecordedImportPatch): Promise<ImportedDualSource> {
+  return requestJson(prerecordedImportPath(takeId), {
+    method: "PATCH",
+    body: JSON.stringify(patch),
+  });
+}
+
+export function deletePrerecordedImport(takeId: string): Promise<{ status: "deleted"; take_id: string }> {
+  return requestJson(prerecordedImportPath(takeId), { method: "DELETE" });
 }
 
 export async function validateStorageLocation(path: string): Promise<{ storage_root: string; captures_root: string }> {

@@ -1,4 +1,4 @@
-import type { AppShellMode, NavigatePath, NavigationSection, ReportType, RouteState, TaskCameraSlot } from "./navigationTypes";
+import type { AppShellMode, LibraryItemKind, NavigatePath, NavigationSection, ReportType, RouteState, TaskCameraSlot } from "./navigationTypes";
 import { isValidReturnPath, parseTaskListContext } from "./navigationContext";
 
 export const supportedReportTypes: ReportType[] = ["performance", "movement", "diagnosis"];
@@ -26,6 +26,7 @@ const routeMeta = {
   upload: { shellMode: "landing", navigationSection: null },
   workspace: { shellMode: "standard", navigationSection: "capture" },
   library: { shellMode: "standard", navigationSection: "library" },
+  "library-import": { shellMode: "standard", navigationSection: "library" },
   "library-item": { shellMode: "standard", navigationSection: "library" },
   tasks: { shellMode: "standard", navigationSection: "analysis" },
   captureHome: { shellMode: "standard", navigationSection: "capture" },
@@ -64,13 +65,17 @@ export function parsePath(pathname: string): RouteState {
     return { name: "library", path: "/library", ...routeMeta.library };
   }
 
-  const libraryItemMatch = pathname.match(/^\/library\/(upload|recording|sync_recording)\/(.+)$/);
+  if (pathname === "/library/import") {
+    return { name: "library-import", path: "/library/import", ...routeMeta["library-import"] };
+  }
+
+  const libraryItemMatch = pathname.match(/^\/library\/(upload|recording|sync_recording|prerecorded)\/(.+)$/);
   if (libraryItemMatch) {
     const [, kind, sourceId] = libraryItemMatch;
     return {
       name: "library-item",
       path: `/library/${kind}/${sourceId}`,
-      kind: kind as "upload" | "recording" | "sync_recording",
+      kind: kind as LibraryItemKind,
       sourceId,
       view: "overview",
       ...routeMeta["library-item"],

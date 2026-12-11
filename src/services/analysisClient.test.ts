@@ -1,6 +1,17 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
+  cancelPrerecordedImportJob,
   confirmSyncAnchors,
+  deletePrerecordedImport,
+  getActivePrerecordedImportJob,
+  getPrerecordedImport,
+  getPrerecordedImportDefaults,
+  getPrerecordedImportJob,
+  listPrerecordedImports,
+  pickPrerecordedImportFile,
+  precheckPrerecordedImport,
+  startPrerecordedImport,
+  updatePrerecordedImport,
   createAnalysisJob,
   createMultiviewAnalysisJob,
   deleteRecordingAnalysis,
@@ -385,5 +396,99 @@ describe("deleteRecordingAnalysis", () => {
     const out = await deleteRecordingAnalysis("sync_1");
     expect(out).toHaveLength(1);
     expect(out[0].status).toBe("blocked");
+  });
+});
+
+describe("预录双机位导入 API", () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  const paths = { cam_1_path: "/source/a.mp4", cam_2_path: "/source/b.mp4", storage_root: "/managed" };
+  const request = {
+    ...paths,
+    title: "",
+    venue: "",
+    court_name: "",
+    match_format: "doubles",
+    capture_mode: "match",
+    match_date: null,
+    camera_labels: { cam_1: "A 机位", cam_2: "B 机位" },
+    confirm_swapped: true,
+  } as const;
+
+  function response(payload: unknown, status = 200) {
+    return new Response(JSON.stringify(payload), { status, headers: { "content-type": "application/json" } });
+  }
+
+  it.each([
+    [200, { status: "existing", take_id: "ct_a", job_id: null }],
+    [202, { status: "running", take_id: null, job_id: "pimp_a" }],
+  ])("返回开始导入的 %i 响应体", async (status, payload) => {
+    const fetch = vi.spyOn(globalThis, "fetch").mockResolvedValue(response(payload, status));
+    await expect(startPrerecordedImport(request)).resolves.toEqual(payload);
+    expect(fetch).toHaveBeenCalledWith(expect.stringMatching(/\/api\/prerecorded-imports$/), expect.objectContaining({
+      method: "POST", body: JSON.stringify(request),
+    }));
+  });
+
+  it.each([
+    [409, { code: "swapped_requires_confirmation", take_id: "ct_swapped" }],
+    [409, { code: "import_in_progress", job_id: "pimp_active" }],
+    [422, { code: "precheck_failed", precheck: { ok: false } }],
+    [409, { code: "analysis_references" }],
+  ])("HTTP %i 保留导入 API 的原始 detail 与现有字符串", async (status, detail) => {
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(response({ detail }, status));
+    const pending = detail.code === "analysis_references" ? deletePrerecordedImport("ct_a") : startPrerecordedImport(request);
+    await expect(pending).rejects.toMatchObject({
+      name: "AnalysisApiError",
+      status,
+      detail,
+      backendDetail: JSON.stringify(detail),
+    });
+  });
+
+  it("按约定发送选择、预检、轮询、取消、列表、详情和编辑请求", async () => {
+    const job = { job_id: "pimp_a", status: "running" };
+    const source = { take_id: "ct_a" };
+    const defaults = { storage_root: paths.storage_root, source: "last_import" };
+    const patch = { display_title: "比赛", display_date: "2026-12-11" };
+    const fetch = vi.spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(response({ canceled: false, path: paths.cam_1_path }))
+      .mockResolvedValueOnce(response(defaults))
+      .mockResolvedValueOnce(response({ ok: true }))
+      .mockResolvedValueOnce(response({ job }))
+      .mockResolvedValueOnce(response(job))
+      .mockResolvedValueOnce(response({ ...job, cancel_requested: true }))
+      .mockResolvedValueOnce(response({ items: [source] }))
+      .mockResolvedValueOnce(response(source))
+      .mockResolvedValueOnce(response({ ...source, ...patch }))
+      .mockResolvedValueOnce(response({ status: "deleted", take_id: source.take_id }));
+
+    await expect(pickPrerecordedImportFile("cam_1")).resolves.toEqual({ canceled: false, path: paths.cam_1_path });
+    await expect(getPrerecordedImportDefaults()).resolves.toEqual(defaults);
+    await expect(precheckPrerecordedImport(paths)).resolves.toEqual({ ok: true });
+    await expect(getActivePrerecordedImportJob()).resolves.toEqual(job);
+    await expect(getPrerecordedImportJob(job.job_id)).resolves.toEqual(job);
+    await expect(cancelPrerecordedImportJob(job.job_id)).resolves.toEqual({ ...job, cancel_requested: true });
+    await expect(listPrerecordedImports()).resolves.toEqual([source]);
+    await expect(getPrerecordedImport(source.take_id)).resolves.toEqual(source);
+    await expect(updatePrerecordedImport(source.take_id, patch)).resolves.toEqual({ ...source, ...patch });
+    await expect(deletePrerecordedImport(source.take_id)).resolves.toEqual({ status: "deleted", take_id: source.take_id });
+
+    expect(fetch.mock.calls.map(([url, init]) => [
+      String(url).split("/api/prerecorded-imports")[1],
+      init?.method ?? "GET",
+      init?.body ? JSON.parse(String(init.body)) : undefined,
+    ])).toEqual([
+      ["/pick-file", "POST", { slot: "cam_1" }],
+      ["/defaults", "GET", undefined],
+      ["/precheck", "POST", paths],
+      ["/jobs/active", "GET", undefined],
+      ["/jobs/pimp_a", "GET", undefined],
+      ["/jobs/pimp_a/cancel", "POST", undefined],
+      ["", "GET", undefined],
+      ["/ct_a", "GET", undefined],
+      ["/ct_a", "PATCH", patch],
+      ["/ct_a", "DELETE", undefined],
+    ]);
   });
 });

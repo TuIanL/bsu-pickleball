@@ -1,3 +1,4 @@
+import { importedDualSource } from "../test/prerecordedImportFixture";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -5,7 +6,9 @@ const mocks = vi.hoisted(() => ({
   getCaptureTake: vi.fn(),
   getSyncAnchorStatus: vi.fn(),
   getSyncAnchorDraft: vi.fn(),
+  getPrerecordedImport: vi.fn(),
   getSyncRecording: vi.fn(),
+  materializeVideoTiming: vi.fn(),
   getVideoTiming: vi.fn(),
   getVideoStreamUrl: vi.fn(),
   saveSyncAnchorDraft: vi.fn(),
@@ -16,7 +19,9 @@ vi.mock("../services/analysisClient", () => ({
   getCaptureTake: mocks.getCaptureTake,
   getSyncAnchorStatus: mocks.getSyncAnchorStatus,
   getSyncAnchorDraft: mocks.getSyncAnchorDraft,
+  getPrerecordedImport: mocks.getPrerecordedImport,
   getSyncRecording: mocks.getSyncRecording,
+  materializeVideoTiming: mocks.materializeVideoTiming,
   getVideoTiming: mocks.getVideoTiming,
   getVideoStreamUrl: mocks.getVideoStreamUrl,
   saveSyncAnchorDraft: mocks.saveSyncAnchorDraft,
@@ -112,6 +117,42 @@ describe("SyncCalibrationWorkbenchPage", () => {
   });
 
   afterEach(() => cleanup());
+
+  it("录制素材仍按原会话 ID 加载两路视频", async () => {
+    render(<SyncCalibrationWorkbenchPage captureTakeId={TAKE_ID} onNavigate={vi.fn()} />);
+    await screen.findByRole("heading", { name: "双摄同步锚点工作台" });
+    expect(mocks.getSyncRecording).toHaveBeenCalledWith("sync-session");
+    expect(mocks.getPrerecordedImport).not.toHaveBeenCalled();
+    expect(mocks.getVideoTiming).toHaveBeenCalledWith("video-a");
+    expect(mocks.getVideoTiming).toHaveBeenCalledWith("video-b");
+  });
+
+  it("导入素材按 Take ID 加载相机标识和两路 source PTS", async () => {
+    mocks.getCaptureTake.mockResolvedValue({ ...take(), source_session_type: "prerecorded", source_session_id: importedDualSource.import_key });
+    mocks.getPrerecordedImport.mockResolvedValue(importedDualSource);
+    const { container } = render(<SyncCalibrationWorkbenchPage captureTakeId={TAKE_ID} onNavigate={vi.fn()} />);
+
+    expect(await screen.findByText("imported-a ↔ imported-b")).toBeTruthy();
+    expect(mocks.getPrerecordedImport).toHaveBeenCalledWith(TAKE_ID);
+    expect(mocks.getSyncRecording).not.toHaveBeenCalled();
+    expect(mocks.getVideoTiming).toHaveBeenCalledWith("imp-a");
+    expect(mocks.getVideoTiming).toHaveBeenCalledWith("imp-b");
+    expect([...container.querySelectorAll("video")].map((video) => video.getAttribute("src"))).toEqual(["/video/imp-a", "/video/imp-b"]);
+  });
+
+  it("导入素材缺少 source PTS 时仍可尝试修复两路", async () => {
+    mocks.getCaptureTake.mockResolvedValue({ ...take(), source_session_type: "prerecorded", source_session_id: importedDualSource.import_key });
+    mocks.getPrerecordedImport.mockResolvedValue(importedDualSource);
+    mocks.getVideoTiming.mockResolvedValue({ ...timing(), authority: "nominal_fps" });
+    mocks.materializeVideoTiming.mockResolvedValueOnce({}).mockRejectedValueOnce(new Error("sidecar 写入失败"));
+    render(<SyncCalibrationWorkbenchPage captureTakeId={TAKE_ID} onNavigate={vi.fn()} />);
+
+    fireEvent.click(await screen.findByRole("button", { name: "尝试修复" }));
+    expect(await screen.findByText(/sidecar 写入失败/)).toBeTruthy();
+    expect(mocks.getPrerecordedImport).toHaveBeenCalledTimes(2);
+    expect(mocks.getSyncRecording).not.toHaveBeenCalled();
+    expect(mocks.materializeVideoTiming.mock.calls).toEqual([["imp-a"], ["imp-b"]]);
+  });
 
   it("restores a server draft before consulting localStorage", async () => {
     const serverAnchor = {

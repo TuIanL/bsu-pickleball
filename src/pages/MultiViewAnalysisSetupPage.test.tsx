@@ -1,3 +1,4 @@
+import { importedDualSource } from "../test/prerecordedImportFixture";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { parseLocation } from "../app/router";
@@ -11,6 +12,7 @@ const mocks = vi.hoisted(() => ({
   validateMetricCourtScene: vi.fn(),
   publishMetricCourtScene: vi.fn(),
   getSyncAnchorStatus: vi.fn(),
+  getPrerecordedImport: vi.fn(),
   getSyncRecording: vi.fn(),
   getVideoStreamUrl: vi.fn(),
   createMultiviewAnalysisJob: vi.fn(),
@@ -26,6 +28,7 @@ vi.mock("../services/analysisClient", () => ({
   validateMetricCourtScene: mocks.validateMetricCourtScene,
   publishMetricCourtScene: mocks.publishMetricCourtScene,
   getSyncAnchorStatus: mocks.getSyncAnchorStatus,
+  getPrerecordedImport: mocks.getPrerecordedImport,
   getSyncRecording: mocks.getSyncRecording,
   getVideoStreamUrl: mocks.getVideoStreamUrl,
   createMultiviewAnalysisJob: mocks.createMultiviewAnalysisJob,
@@ -197,6 +200,7 @@ describe("MultiViewAnalysisSetupPage", () => {
     mocks.validateMetricCourtScene.mockReset();
     mocks.publishMetricCourtScene.mockReset();
     mocks.getSyncAnchorStatus.mockReset();
+    mocks.getPrerecordedImport.mockReset();
     mocks.getSyncRecording.mockReset();
     mocks.getVideoStreamUrl.mockReset();
     mocks.createMultiviewAnalysisJob.mockReset();
@@ -242,6 +246,7 @@ describe("MultiViewAnalysisSetupPage", () => {
     // 关键回归断言：绝不能用 take id 去查 sync 会话（否则 404 "同步录制会话 ct_... 不存在"）
     await waitFor(() => expect(mocks.getSyncRecording).toHaveBeenCalledWith(SYNC_SESSION_ID));
     expect(mocks.getSyncRecording).not.toHaveBeenCalledWith(TAKE_ID);
+    expect(mocks.getPrerecordedImport).not.toHaveBeenCalled();
   });
 
   it("falls back to take.source_session_id when no ?session= param", async () => {
@@ -568,5 +573,70 @@ describe("MultiViewAnalysisSetupPage", () => {
     expect(inputs[0].value).toBe("0");
     expect(inputs[1].value).toBe("300");
     expect(inputs[1].max).toBe("300");
+  });
+});
+
+describe("导入素材的双摄向导", () => {
+  afterEach(() => cleanup());
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    window.localStorage.clear();
+    mocks.getCaptureTake.mockResolvedValue({ ...makeTake(importedDualSource.import_key), source_session_type: "prerecorded" });
+    mocks.getPrerecordedImport.mockResolvedValue({ ...importedDualSource, take_id: TAKE_ID });
+    mocks.getCurrentMetricCourtScene.mockResolvedValue(null);
+    mocks.getMetricCourtSceneDraft.mockResolvedValue(null);
+    mocks.getVideoStreamUrl.mockImplementation((videoId: string) => `/video/${videoId}`);
+    mocks.saveMetricCourtSceneDraft.mockImplementation((_takeId: string, payload: unknown) => Promise.resolve(payload));
+    mocks.validateMetricCourtScene.mockResolvedValue({ status: "ready", rejection_reasons: [] });
+    mocks.publishMetricCourtScene.mockResolvedValue({ revision: 1 });
+  });
+
+  it("加载导入的两路视频，未同步时可直接打开工作台", async () => {
+    mocks.getSyncAnchorStatus.mockResolvedValue(makeSyncStatus({ state: "required", analysis_allowed: false, quality: undefined }));
+    const onNavigate = vi.fn();
+    render(<MultiViewAnalysisSetupPage captureTakeId={TAKE_ID} routeSessionId="ignored-recording" onNavigate={onNavigate} />);
+
+    expect(await screen.findByText(/周末双打 · 2 号场 · 双打 · 31 秒/)).toBeTruthy();
+    expect(mocks.getPrerecordedImport).toHaveBeenCalledWith(TAKE_ID);
+    expect(mocks.getSyncRecording).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "开始标注" }));
+    const path = new URL(onNavigate.mock.calls[0][0], "http://localhost");
+    expect(path.pathname).toBe("/sync-calibration");
+    expect(path.searchParams.get("take")).toBe(TAKE_ID);
+    expect(path.searchParams.get("return")).toBe(`/capture/takes/${TAKE_ID}/analyze`);
+    expect(mocks.createMultiviewAnalysisJob).not.toHaveBeenCalled();
+  });
+
+  it("用导入视频和相机标识创建任务，metadata 记录 Take ID 和导入键", async () => {
+    mocks.getSyncAnchorStatus.mockResolvedValue(makeSyncStatus());
+    mocks.createMultiviewAnalysisJob.mockResolvedValue({ id: "job-imported" });
+    const onNavigate = vi.fn();
+    render(<MultiViewAnalysisSetupPage captureTakeId={TAKE_ID} onNavigate={onNavigate} />);
+
+    await screen.findByTestId("court-calibration-panel");
+    completeCourtStep();
+    completeNetStep();
+    fireEvent.click(screen.getByRole("button", { name: /旧流程/ }));
+    fireEvent.click(screen.getByRole("button", { name: "开始双摄协同分析" }));
+
+    await waitFor(() => expect(mocks.createMultiviewAnalysisJob).toHaveBeenCalledWith(expect.objectContaining({
+      metadata: expect.objectContaining({
+        capture_take_id: TAKE_ID,
+        recording_session_id: importedDualSource.import_key,
+        sourceFps: importedDualSource.fps,
+        matchTitle: importedDualSource.title,
+        venue: importedDualSource.venue,
+      }),
+      views: [
+        expect.objectContaining({ videoId: "imp-a", cameraId: "imported-a" }),
+        expect.objectContaining({ videoId: "imp-b", cameraId: "imported-b" }),
+      ],
+    })));
+    expect(mocks.getSyncRecording).not.toHaveBeenCalled();
+    expect(onNavigate).toHaveBeenCalledWith(
+      `/analysis/job-imported?return=${encodeURIComponent(`/library/prerecorded/${TAKE_ID}`)}`,
+      { replace: true },
+    );
   });
 });
