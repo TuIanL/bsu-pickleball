@@ -50,7 +50,7 @@ BACKEND_TRUE = {"true", "1", "yes"}
 INSTALL = "双击 install-pickleball.command 安装"
 SYNC = "关掉网站后双击 install-pickleball.command 同步"
 STOP = "双击 stop-pickleball.command 停止后再启动"
-RESTART = "双击 stop-pickleball.command 再双击 start-pickleball.command 重启"
+RESTART = "确认没有正在进行的录制或上传后，双击 stop-pickleball.command，再双击 start-pickleball.command 重启"
 BACKUP_DATABASE = "先不要启动，把该数据库文件连同同名的 -wal、-shm 文件一起备份后再处理"
 MODEL_DOWNLOAD = "https://github.com/ultralytics/assets/releases/download/v8.3.0/yolo11n.pt"
 MODULE_PROBE = """
@@ -301,10 +301,11 @@ def volume_name(path):
 
 
 def database_volumes(connection):
+    """统计每块外接盘上的录制条数。素材片段只登记用到的盘，不计入录制条数。"""
     volumes = collections.Counter()
-    for table, fields in (
-        ("capture_takes", ("storage_root", "session_dir")),
-        ("media_fragments", ("file_path",)),
+    for table, fields, counted in (
+        ("capture_takes", ("storage_root", "session_dir"), True),
+        ("media_fragments", ("file_path",), False),
     ):
         available = {row[1] for row in connection.execute(f"PRAGMA table_info({table})")}
         columns = [name for name in fields if name in available]
@@ -313,7 +314,8 @@ def database_volumes(connection):
         conditions = " OR ".join(f"{column} LIKE '/Volumes/%'" for column in columns)
         rows = connection.execute(f"SELECT {', '.join(columns)} FROM {table} WHERE {conditions}")
         for row in rows:
-            volumes.update({name for value in row if (name := volume_name(value))})
+            for name in {name for value in row if (name := volume_name(value))}:
+                volumes[name] += int(counted)
     return volumes
 
 
@@ -491,23 +493,30 @@ class Doctor:
             self.add(1, "ports", "fail", "上次启动的服务没有完全运行", hint=STOP)
             return
 
-        self.running = True
         self.database_active = True
-        title = "网站已在运行" if self.mode == "start" else "网站正在运行"
-        self.add(1, "ports", "ok", f"{title}：http://localhost:{ports[1]}")
+        proxy = frontend_url + "__analysis_api/health"
+        proxy_ok = self.probes.http_get(proxy)[0] == 200
+        worker = live.get("analysis-worker")
+        worker_ok = worker is not None and self.probes.pid_alive(worker)
+        address = f"http://localhost:{ports[1]}"
+        if self.mode == "start" and not (proxy_ok and worker_ok):
+            # 只有部分服务在运行：不报告“已在运行”，也不再启动第二份进程。
+            self.add(1, "ports", "info", f"网站在运行（{address}），但不完整，这次不重复启动")
+        else:
+            self.running = True
+            title = "网站已在运行" if self.mode == "start" else "网站正在运行"
+            self.add(1, "ports", "ok", f"{title}：{address}")
         if self.mode == "report":
             self.add(1, "backend-health", "ok", "后端健康检查通过", backend_url)
             self.add(1, "frontend-health", "ok", "前端首页可以访问", frontend_url)
-            proxy = frontend_url + "__analysis_api/health"
-            if self.probes.http_get(proxy)[0] == 200:
-                self.add(1, "proxy-health", "ok", "前端代理健康检查通过", proxy)
-            else:
-                self.add(1, "proxy-health", "fail", "前端到后端的代理不通", proxy, RESTART)
-            worker = live.get("analysis-worker")
-            if worker is not None and self.probes.pid_alive(worker):
-                self.add(1, "worker-health", "ok", "分析 Worker 正在运行", f"pid {worker}")
-            else:
-                self.add(1, "worker-health", "fail", "分析 Worker 没有在运行：新的分析任务不会执行", hint=RESTART)
+        if proxy_ok:
+            self.add(1, "proxy-health", "ok", "前端代理健康检查通过", proxy)
+        else:
+            self.add(1, "proxy-health", "fail", "前端到后端的代理不通", proxy, RESTART)
+        if worker_ok:
+            self.add(1, "worker-health", "ok", "分析 Worker 正在运行", f"pid {worker}")
+        else:
+            self.add(1, "worker-health", "fail", "分析 Worker 没有在运行：新的分析任务不会执行", hint=RESTART)
 
     def backend_healthy(self, url):
         status, body = self.probes.http_get(url)
@@ -551,7 +560,8 @@ class Doctor:
                 if header.startswith(b"SQLite format 3\x00") and header[18:20] == b"\x02\x02" and not all(
                     Path(str(path) + suffix).is_file() for suffix in ("-wal", "-shm")
                 ):
-                    self.add(2, key, "warn", f"{label}缺少 WAL 共享文件，跳过在线检查", str(path), "停止网站后重新运行自检")
+                    # 只读连接可能新建 -wal、-shm；网站运行中宁可跳过，停止网站后的自检会检查。
+                    self.add(2, key, "info", f"网站运行中，{label}这次跳过完整性检查", str(path))
                     return
             uri = path.as_uri() + ("?mode=ro" if self.database_active else "?mode=ro&immutable=1")
             with contextlib.closing(sqlite3.connect(uri, uri=True, timeout=0.5)) as connection:
@@ -634,10 +644,11 @@ class Doctor:
             try:
                 if self.probes.read_only(path) or not self.probes.writable(path):
                     self.add(2, key, "warn", f"外接盘 {name} 是只读的：已有结果能看，新的录制和分析结果写不进去",
-                             f"数据库里有 {count} 条录制记录", "检查外接盘格式、权限和挂载方式")
+                             f"数据库里有 {count} 条录制在这块盘上" if count else "", "检查外接盘格式、权限和挂载方式")
                 else:
                     free = self.probes.free_bytes(path) / 1_000_000_000
-                    self.add(2, key, "ok", f"外接盘 {name} 已连接（剩余 {free:.0f} GB），数据库里有 {count} 条录制在这块盘上")
+                    note = f"，数据库里有 {count} 条录制在这块盘上" if count else ""
+                    self.add(2, key, "ok", f"外接盘 {name} 已连接（剩余 {free:.0f} GB）{note}")
             except OSError as exc:
                 self.add(2, key, "warn", f"无法确认外接盘 {name} 的状态", str(exc), "检查外接盘连接")
             if self.volume_links[name]:

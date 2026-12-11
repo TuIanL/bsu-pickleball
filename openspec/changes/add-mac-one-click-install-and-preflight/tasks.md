@@ -13,6 +13,7 @@
 - [x] 2.1 `scripts/start-local-runtime.sh` 接入共用 PATH 准备、自检与决策文件；移除被自检取代的重复检查；提示改为中文；网站已运行时直接给出地址
 - [x] 2.2 启动后确认前端代理与 Worker，输出就绪汇总；由 `start-pickleball.command` 启动时打开浏览器
 - [x] 2.3 `start-pickleball.command` 在首次使用缺依赖时提示并可直接进入安装；停止脚本与 `.command` 提示改为中文，停止行为不变
+- [x] 2.4 网站只有部分在运行（Worker 已退出或代理不通）时，启动命令报错并提示先停止再启动，不报告“已在运行”
 
 ## 3. 一键安装
 

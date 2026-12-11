@@ -28,6 +28,11 @@
 - **THEN** 启动命令 SHALL 不再启动第二份进程
 - **AND** SHALL 给出访问地址
 
+#### Scenario: 网站只有部分在运行
+- **WHEN** 本项目上次启动的 API 与前端仍可访问，但 Worker 已退出或前端代理不通
+- **THEN** 启动命令 SHALL 不再启动第二份进程，也 SHALL NOT 报告网站已在运行
+- **AND** SHALL 用中文说明异常的服务，并提示在确认没有进行中的录制或上传后先停止再启动
+
 #### Scenario: API reload does not restart Worker
 - **WHEN** API 因源码变化 reload
 - **THEN** 独立 Worker SHALL 保持运行，PID/日志 SHALL 继续可被停止命令识别

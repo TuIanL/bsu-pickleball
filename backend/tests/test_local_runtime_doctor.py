@@ -254,7 +254,7 @@ def test_wal_check_does_not_create_sidecars(repo, probes, running, monkeypatch):
     monkeypatch.setattr(doctor.sqlite3, "connect", capture)
     assert {path.name for path in db.parent.iterdir()} == {"app.sqlite3"}
     result = check(repo, probes, "database")
-    assert result["status"] == ("warn" if running else "ok")
+    assert result["status"] == ("info" if running else "ok")
     assert uris == ([] if running else [db.as_uri() + "?mode=ro&immutable=1"])
     assert {path.name for path in db.parent.iterdir()} == {"app.sqlite3"}
 
@@ -271,8 +271,8 @@ def test_active_wal_database_reads_committed_wal(repo, probes, monkeypatch):
         return real_connect(database, **kwargs)
 
     with closing(real_connect(db)) as writer:
-        writer.execute("CREATE TABLE media_fragments (file_path TEXT)")
-        writer.execute("INSERT INTO media_fragments VALUES ('/Volumes/LiveDisk/clip.mp4')")
+        writer.execute("CREATE TABLE capture_takes (storage_root TEXT, session_dir TEXT)")
+        writer.execute("INSERT INTO capture_takes VALUES ('/Volumes/LiveDisk/takes', NULL)")
         writer.commit()
         monkeypatch.setattr(doctor.sqlite3, "connect", capture)
         result = check(repo, probes, "volume-LiveDisk")
@@ -303,7 +303,7 @@ def test_macos_external_volumes(repo, probes, mounted, read_only, status):
         probes.readonly_paths.add(disk)
     result = check(repo, probes, "volume-FakeDisk")
     assert result["status"] == status
-    assert "3 条" in result["title"] + result["detail"]
+    assert "2 条" in result["title"] + result["detail"]
     assert ("只读" in result["title"]) is read_only
 
 
@@ -356,7 +356,37 @@ def test_idle_and_running_ports(repo, probes, capsys):
     assert ret == 3
     assert "已在运行" in capsys.readouterr().out
     assert not file.exists()
-    assert not any("__analysis_api" in url for url in probes.http_requests)
+    assert "http://127.0.0.1:5173/__analysis_api/health" in probes.http_requests
+
+
+@pytest.mark.parametrize("broken", ["worker", "proxy"])
+def test_start_with_partly_running_site_does_not_claim_running(repo, probes, capsys, broken):
+    running_services(repo, probes)
+    if broken == "worker":
+        probes.live_pids.discard(104)
+    else:
+        probes.http_status.pop("http://127.0.0.1:5173/__analysis_api/health")
+    file = repo / ".runtime/preflight.env"
+    ret = doctor.main(["--repo-root", str(repo), "--mode", "start", "--decisions-file", str(file)], probes=probes, env={})
+    output = capsys.readouterr().out
+    assert ret == 1
+    assert "不完整" in output and "已在运行" not in output
+    assert ("分析 Worker 没有在运行" if broken == "worker" else "代理不通") in output
+    assert "录制或上传" in output
+    assert not file.exists()
+
+
+def test_volume_used_only_by_media_fragments_has_no_recording_count(repo, probes):
+    db = repo / "backend/data/app.sqlite3"
+    db.parent.mkdir(parents=True)
+    with closing(sqlite3.connect(db)) as connection, connection:
+        connection.execute("CREATE TABLE media_fragments (file_path TEXT)")
+        connection.execute("INSERT INTO media_fragments VALUES ('/Volumes/ClipDisk/video.mp4')")
+    result = check(repo, probes, "volume-ClipDisk")
+    assert result["status"] == "warn" and "引用该盘的路径暂时不可用" in result["title"]
+    probes.mounts.add(Path("/Volumes/ClipDisk"))
+    result = check(repo, probes, "volume-ClipDisk")
+    assert result["status"] == "ok" and "条录制" not in result["title"]
 
 
 def test_unhealthy_own_and_foreign_listener(repo, probes):
