@@ -262,7 +262,7 @@ Worker 执行视觉分析：
 ```
 
 详细架构与数据流参见：
-- `system-architecture.md` — 运行时架构、视频分析数据流、流水线分层、模块对照表
+- `system-architecture.md` — 系统分层架构（按需求分六层的需求视图 + 运行时组件的实现视图）、双摄链路实现记录
 - `structure picture.md` — 高层模块说明、产品/科研边界
 
 ## API 概览

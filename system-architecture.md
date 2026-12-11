@@ -1,67 +1,66 @@
-# 匹克球智能分析系统架构示意图
+# 瞬境系统架构
 
-本系统定位为真实运行的匹克球视频分析产品和科研实验平台，不再只是比赛答辩展示页。架构重点是让真实视频分析任务稳定执行、可追踪、可复现，并把研发过程中形成的数据集、模型验证、标定方法、轨迹指标和训练反馈记录沉淀为后续科研产出。
+瞬境按需求分六层组织：采集 → 时空基准 → 感知 → 事件 → 内容生产 → 复核发布，另有一条横向底座。事件层是枢纽，上面并列两条产出线：数据分析报告和精彩集锦。本设计于 2026-12-11 由负责人定稿，完整版（含现有能力对照、精彩事件标签表、迭代路线）见 Notion「11｜系统分层架构（按核心需求）」。Notion 研发任务库的「架构层」字段按本文标注。
 
-## 1. 系统总体架构
-
-```mermaid
-flowchart LR
-  user["用户<br/>上传视频 / 标定场地 / 查看报告"]
-
-  frontend["产品交互层<br/>React + Vite<br/>上传分析、任务进度、视频工作台、分析报告"]
-
-  backend["后端 API 层<br/>FastAPI<br/>视频上传、场地标定、任务创建、结果查询、取消任务"]
-
-  orchestration["任务编排层<br/>Job Store + Local Worker<br/>队列、状态机、资源限制、取消、幂等"]
-
-  algorithm["视觉分析层<br/>OpenCV + YOLO + RTMPose<br/>球员检测、姿态识别、轨迹跟踪、指标计算"]
-
-  storage["数据、模型与科研记录层<br/>本地视频、标定文件、Job 记录、Stage telemetry、分析结果、模型权重"]
-
-  user --> frontend
-  frontend -- "HTTP API" --> backend
-  backend --> orchestration
-  orchestration --> algorithm
-  backend --> storage
-  algorithm --> storage
-  orchestration --> storage
-  storage --> backend
-  backend -- "报告 / 视频流 / Overlay" --> frontend
-  frontend --> user
-```
-
-## 2. 核心业务流程
+## 1. 分层架构（需求视图）
 
 ```mermaid
-flowchart TD
-  start["用户上传比赛视频"] --> calibrate["点选四个场地角点<br/>完成球场标定"]
-  calibrate --> create["创建持久化分析任务<br/>计算输入和配置签名"]
-  create --> queue["进入本地队列<br/>queued -> running"]
-  queue --> analyze["Worker 执行视觉分析<br/>检测球员、识别姿态、跟踪轨迹"]
-  analyze --> metrics["生成运动指标<br/>移动距离、速度、热力图、站位表现"]
-  metrics --> result["输出分析结果<br/>JSON 报告 + 视频 Overlay + Stage telemetry"]
-  result --> display["前端展示<br/>视频工作台、数据看板、训练建议"]
-  result --> research["科研沉淀<br/>可复现实验记录、模型/标定/指标对比"]
+flowchart BT
+  L1["L1 采集与媒体<br/>双摄同步录制 · 预录导入 · Take/Track · 可播版视频<br/>需求 1"]
+  L2["L2 时空基准<br/>双摄时间对齐 · 同步锚点 · 球场标定 · 统一时钟"]
+  L3["L3 感知<br/>四人检测跟踪与全局身份 · 姿态 · 球检测与轨迹<br/>需求 2"]
+  L4["L4 事件理解（枢纽）<br/>回合切分 · 发球 · 击球归属 · 落点 · 计分 · 精彩度<br/>需求 3"]
+  L5a["L5a 数据分析<br/>指标 · 热力图 · 落点 · 报告<br/>原有核心价值"]
+  L5b["L5b 集锦生产<br/>片段定位 · 智能剪辑 · 集锦生成<br/>需求 4 · 5 · 6"]
+  L6["L6 复核与发布<br/>人工复核与片段删改 · 比赛库 · 导出分享 · 报告 PDF<br/>需求 7"]
+  base["横向底座<br/>任务编排 · 能力 DAG · 产物血缘 · 来源归属 · 质量门 · 可观测 · 运行环境"]
+
+  L1 --> L2 --> L3 --> L4
+  L4 --> L5a --> L6
+  L4 --> L5b --> L6
+  base -.- L1
+  base -.- L4
+  base -.- L6
 ```
 
-## 3. 模块说明
+需求 1–7 来自「AI 体育比赛精彩视频系统」的七项核心功能：视频采集、运动员识别、精彩事件识别、精彩片段定位、AI 智能剪辑、精彩集锦生成、视频管理发布。数据分析是瞬境原有的第八项需求，与集锦并列，不被取代。
 
-| 模块 | 作用 |
-| --- | --- |
-| 产品交互层 | 提供视频上传、场地标定、任务进度、视频回放和报告展示界面；演示样例必须标注为样例数据 |
-| 后端 API 层 | 负责接口管理、视频/标定/任务/结果查询和任务取消 |
-| 任务编排层 | 负责 Job 状态机、持久化任务记录、队列、Worker 执行、资源限制、取消、幂等提交和阶段 telemetry |
-| 视觉分析层 | 完成人体检测、姿态识别、轨迹跟踪、坐标投影和运动指标计算 |
-| 数据、模型与科研记录层 | 保存上传视频、标定数据、Job 记录、阶段耗时/错误码、分析结果、Overlay 文件、本地模型权重和可复现实验记录 |
+| 层 | 对上交付的产物 | 对应现有代码位置 |
+| --- | --- | --- |
+| L1 采集与媒体 | FieldSession / CaptureTake / Track、带 PTS 的源视频与可播版 | `backend/app/camera/`、`capture_*_service.py`、`video_service.py` |
+| L2 时空基准 | 同步标定、场地标定、canonical 时钟 | `dual_camera_sync.py`、`sync_anchor_service.py`、`calibration_service.py`、`frame_timing_provider.py` |
+| L3 感知 | 公开身份 Player_1..4 的轨迹、姿态、球观测 | `backend/app/vision/`、`analysis_capabilities/` |
+| L4 事件理解 | 回合片段、发球/击球/落点事件、计分状态、精彩度（待建） | `formal_segmentation_service.py`、`canonical_shot_rally_events.py`、`shot_landings.py`、`scoring_fsm.py` |
+| L5a 数据分析 | 指标、热力图、落点图、报告 | `performance_insights/`、`real_report_builder.py`、前端报告页 |
+| L5b 集锦生产 | 集锦清单与渲染出的视频（待建） | 尚无 |
+| L6 复核与发布 | 已复核的片段、导出文件、分享记录 | `segment_edit_service.py`、比赛库页 |
+| 横向底座 | 任务状态、产物血缘、来源归属、运行追踪 | `job_orchestration.py`、`analysis_runtime/`、`analysis_run_trace.py` |
 
-## 4. 产品与科研边界
+## 2. 设计原则
 
-- 产品主流程以真实上传视频为核心：上传、标定、排队、分析、查看视频叠加和报告。
-- Demo/sample 路径继续保留，用于无后端或无模型资产时解释产品形态，但必须在页面上下文中和真实任务区分。
-- 当前真实任务聚焦人员检测、姿态叠加、轨迹投影和移动指标；球追踪、击球事件、回合分割和战术语义在现阶段不作为真实结论输出。
-- 科研产出来自研发过程中的可复现记录：输入/配置签名、阶段耗时、模型运行环境、标定质量、轨迹/姿态/热力图 artifact、失败诊断和指标对比。
+1. 上层只读下层的版本化产物（沿用 modular_v1 的 ArtifactRef 与产物血缘），不直接调用下层模型。
+2. 事件时间线是唯一枢纽：报告统计和集锦选段都从同一条「回合 + 事件」时间线取数，时间统一用双摄 canonical 时钟。
+3. 匹克球专项事件单独定义，不套用其他运动的规则。
+4. 精彩度先用规则（回合时长、移动强度、网前对抗时长、人工计分关键分），球轨迹成熟后再加球速、扣杀等信号。
+5. 不确定就标出来，集锦导出前必须可人工删改，复用片段编辑的乐观锁与审计。
+6. 原片不动，集锦是记录来源片段的派生文件。
+7. 肖像授权与分享范围在 L6 把关；v1.0 单机阶段只做本地导出。
 
-## 5. 双摄 joint_tracking_v2 结果链路（2026-08-13 修复）
+## 3. 实现视图（运行时组件）
+
+需求视图之下，代码按运行时组件组织，两种视图互相对应，不冲突：
+
+| 运行时组件 | 技术 | 承载的层 |
+| --- | --- | --- |
+| 产品交互层 | React 19 + Vite | L5a/L6 的界面，以及 L1 采集、L2 标定的操作入口 |
+| 后端 API 层 | FastAPI | 各层对外接口 |
+| 任务编排层 | Job Store + Local Worker | 横向底座 |
+| 视觉分析层 | OpenCV + YOLO11 + RTMPose | L3、L4 |
+| 数据、模型与科研记录层 | SQLite、本地/外接盘文件、模型权重 | 各层产物与横向底座的血缘记录 |
+
+以下为双摄链路的实现细节记录。
+
+## 4. 双摄 joint_tracking_v2 结果链路（2026-08-13 修复）
 
 双摄分析（`analysisKind=multiview`，`executionMode=joint_tracking_v2`）的结果链路要点：
 
@@ -72,7 +71,7 @@ flowchart TD
 - **窗口开头副摄外推（2026-08-19 修正，替换旧 `fallback_valid_start`）**：canonical 时间早于 sync `valid_start_seconds`（锚点证据区间起点，如 clipStart=0 时前 3.4s）时，clock 用 affine 映射选最近的真实媒体帧并经 `selection_error` 质量门：媒体内→标记 `available_extrapolated`（source_frame_index 正常递增，debug replay 副摄持续运动，不消费 tracker）；媒体外/超误差门→诚实标记 `unavailable_out_of_media_range` / `unavailable_selection_error`（无帧可显，不再冻结到第一锚点静止帧）。历史 `fallback_valid_start` trace 仍由 renderer 兼容渲染。
 - **双摄产物落盘**：capture_take 的 session_dir 位于外接盘（`/Volumes/Elements/项目/匹克球/视频录制/captures/.../analysis/`），含 job 产物与 `multiview/mvr_<run_id>` 调试产物；本机 `backend/data/outputs` 仅存 report/job json。
 
-## 5.1 Global Roster 全局比赛球员名单（2026-08-14）
+## 4.1 Global Roster 全局比赛球员名单（2026-08-14）
 
 双摄 `joint_tracking_v2` 的全局身份层采用 **fixed roster**（`stabilize-joint-global-player-roster`）：
 
