@@ -72,6 +72,26 @@ function formatBytes(bytes?: number | null): string {
   return `${(bytes / 1024 ** unit).toFixed(1)} ${["B", "KiB", "MiB", "GiB"][unit]}`;
 }
 
+/** 一分钟以内保留一位小数，更长的视频按「分 秒」显示。 */
+function formatDuration(seconds: number): string {
+  if (seconds < 60) return `${seconds.toFixed(1)} 秒`;
+  const total = Math.round(seconds);
+  return `${Math.floor(total / 60)} 分 ${total % 60} 秒`;
+}
+
+/** 帧率最多保留两位小数（59.94、60、29.97）。 */
+function formatFps(fps: number): string {
+  return `${Number(fps.toFixed(2))} fps`;
+}
+
+/** 两路副本的实际大小，以及保存位置额外要求保留的余量。 */
+function storageNeeds(check: PrerecordedPrecheck | null): { copies: number; reserve: number } | null {
+  const required = check?.storage?.required_bytes;
+  if (required == null || !check) return null;
+  const copies = Object.values(check.slots).reduce((sum, slot) => sum + (slot?.size_bytes ?? 0), 0);
+  return { copies, reserve: Math.max(0, required - copies) };
+}
+
 function isActive(job: PrerecordedImportJob): boolean {
   return job.status === "queued" || job.status === "running";
 }
@@ -372,6 +392,7 @@ export function PrerecordedImportPage({ onNavigate }: { onNavigate: NavigateFn }
   const completedTake = completedTakeId ? pathForTake(completedTakeId) : null;
   const terminalReason = job?.status === "canceled" ? "导入已取消" : job?.status === "interrupted" ? "导入已中断" : "导入失败";
   const jobProgress = Math.round((job?.progress ?? 0) * 100);
+  const needs = storageNeeds(check);
 
   return (
     <PageFrame>
@@ -446,7 +467,7 @@ export function PrerecordedImportPage({ onNavigate }: { onNavigate: NavigateFn }
                         </Field>
                         {path && <p className={`break-all ${MUTED}`}>{slotCheck?.file_name || path.split(/[/\\]/).at(-1)} · {formatBytes(slotCheck?.size_bytes)}</p>}
                         {probe && (
-                          <p className={MUTED}>{probe.width} × {probe.height} · {probe.fps} fps · {probe.duration_sec} 秒 · {probe.video_codec} · {probe.has_audio ? "有音频" : "无音频"}</p>
+                          <p className={MUTED}>{probe.width} × {probe.height} · {formatFps(probe.fps)} · {formatDuration(probe.duration_sec)} · {probe.video_codec} · {probe.has_audio ? "有音频" : "无音频"}</p>
                         )}
                         <Issues errors={slotCheck?.errors} warnings={slotCheck?.warnings} />
                       </section>
@@ -488,7 +509,10 @@ export function PrerecordedImportPage({ onNavigate }: { onNavigate: NavigateFn }
                 </div>
                 <p className={`break-all ${MUTED}`}>{storageRoot || "尚未选择保存位置"}</p>
                 {storageError && <p className={ERROR} role="alert">{storageError}</p>}
-                <p className={MUTED}>可用空间 {formatBytes(check?.storage?.free_bytes)} · 所需空间 {formatBytes(check?.storage?.required_bytes)}</p>
+                <p className={MUTED}>
+                  可用空间 {formatBytes(check?.storage?.free_bytes)} · 两路副本 {formatBytes(needs?.copies)}
+                  {needs && needs.reserve > 0 ? `（另需保留 ${formatBytes(needs.reserve)} 余量）` : ""}
+                </p>
                 <p className={MUTED}>会把两路视频复制一份到这里，原始文件不会被修改或移动</p>
               </section>
               {canPrecheck && !check && !checkError && <p className={MUTED} role="status">正在预检两路视频…</p>}

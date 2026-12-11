@@ -47,7 +47,7 @@ function precheck(overrides: Partial<PrerecordedPrecheck> = {}): PrerecordedPrec
       },
       cam_2: { path: SOURCE.cam_2_path, file_name: "b.mov", size_bytes: 2048, errors: [], warnings: [] },
     },
-    storage: { storage_root: SOURCE.storage_root, captures_root: "/managed/captures", free_bytes: 4 * 1024 ** 3, required_bytes: 1024 ** 3 },
+    storage: { storage_root: SOURCE.storage_root, captures_root: "/managed/captures", free_bytes: 4 * 1024 ** 3, required_bytes: 1024 ** 3 + 3072 },
     errors: [],
     warnings: [],
     existing: null,
@@ -148,7 +148,8 @@ describe("双机位导入页", () => {
 
     expect(screen.getByText(/1920 × 1080 · 59.94 fps · 31.2 秒 · h264 · 有音频/)).toBeTruthy();
     expect(screen.getByText("a.mp4 · 1.0 KiB")).toBeTruthy();
-    expect(screen.getByText("可用空间 4.0 GiB · 所需空间 1.0 GiB")).toBeTruthy();
+    expect(screen.getByText(/可用空间 4\.0 GiB · 两路副本 3\.0 KiB/)).toBeTruthy();
+    expect(screen.getByText(/另需保留 1\.0 GiB 余量/)).toBeTruthy();
     expect(screen.getByText("两路时长差异较大")).toBeTruthy();
     expect(screen.getByText("B 机位编码可能影响播放")).toBeTruthy();
     expect(startButton().disabled).toBe(false);
