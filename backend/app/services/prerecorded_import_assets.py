@@ -220,7 +220,14 @@ def _check_analysis_jobs(settings: Settings, take: CaptureTake, video_ids: set[s
     by_video = retention.references(settings, video_ids=sorted(video_ids))
     directory = take_dir(take)
     by_directory = retention.references(settings, path=directory) if directory is not None else []
-    if by_video or by_directory:
+    # 删除分析任务后，分析运行时仍把模块结果留作可复用缓存；没有任务再用的缓存产物不阻止删除素材。
+    live_artifacts = retention.live_artifact_ids(settings)
+    blocking = [
+        ref
+        for ref in (*by_video, *by_directory)
+        if not ref.startswith("artifact:") or ref.removeprefix("artifact:") in live_artifacts
+    ]
+    if blocking:
         raise _analysis_reference_error()
     for job in list_analysis_jobs(include_internal=True):
         if job.videoId in video_ids or job.metadata.capture_take_id == take.id:

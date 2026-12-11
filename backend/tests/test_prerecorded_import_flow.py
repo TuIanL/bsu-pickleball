@@ -840,6 +840,7 @@ def test_delete_blocked_by_analysis_references(env, monkeypatch, reference):
             return []
 
         monkeypatch.setattr(retention, "references", has_reference)
+        monkeypatch.setattr(retention, "live_artifact_ids", lambda _settings: {"path"})
     elif reference.startswith("job"):
         storage = env.service.videos.storage
         store = JobStore(storage)
@@ -870,6 +871,39 @@ def test_delete_blocked_by_analysis_references(env, monkeypatch, reference):
     result = env.client.delete(f"{API}/{item['take_id']}")
     assert result.status_code == 409 and result.json()["detail"]["code"] == "analysis_references"
     assert env.inventory() == before
+
+
+def test_delete_ignores_cached_artifacts_no_job_uses(env, monkeypatch):
+    """删除分析任务后留下的缓存产物仍登记着两路视频，但没有任务再引用时不阻止删除素材。"""
+    _job, item = env.complete()
+    video_ids = set(item["registered_video_ids"].values())
+
+    def cached_reference(_settings, *, path=None, video_ids=()):
+        return ["artifact:cached"] if set(video_ids) & set(item["registered_video_ids"].values()) else []
+
+    monkeypatch.setattr(retention, "references", cached_reference)
+    monkeypatch.setattr(retention, "live_artifact_ids", lambda _settings: {"other"})
+    result = env.client.delete(f"{API}/{item['take_id']}")
+    assert result.status_code == 200
+    assert not Path(item["session_dir"]).exists()
+    assert not video_ids & {video.id for video in env.service.videos.list_videos()}
+
+
+def test_live_artifact_ids_follow_job_refs_and_inputs(tmp_path, isolated_settings):
+    """任务直接引用的产物和它的上游输入都算仍在使用，其余只是缓存。"""
+    import sqlite3
+
+    database = isolated_settings.resolved_outputs_dir.parent / "analysis_control.sqlite3"
+    database.parent.mkdir(parents=True, exist_ok=True)
+    with sqlite3.connect(database) as connection:
+        connection.execute("CREATE TABLE analysis_job_artifact_refs (job_id TEXT, artifact_id TEXT)")
+        connection.execute("CREATE TABLE analysis_artifact_edges (consumer_artifact_id TEXT, input_artifact_id TEXT)")
+        connection.execute("INSERT INTO analysis_job_artifact_refs VALUES ('job-1', 'artifact-root')")
+        connection.executemany(
+            "INSERT INTO analysis_artifact_edges VALUES (?, ?)",
+            [("artifact-root", "artifact-input"), ("artifact-input", "artifact-deep"), ("artifact-cached", "artifact-x")],
+        )
+    assert retention.live_artifact_ids(isolated_settings) == {"artifact-root", "artifact-input", "artifact-deep"}
 
 
 def test_delete_skips_outside_path_even_with_marker(env, tmp_path, caplog, monkeypatch):
