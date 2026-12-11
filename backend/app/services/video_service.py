@@ -11,9 +11,11 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime
 from pathlib import Path
+from threading import RLock
 from uuid import uuid4
 
 from fastapi import UploadFile
@@ -27,6 +29,7 @@ from app.services.storage_service import StorageService
 SUPPORTED_VIDEO_SUFFIXES = {".mp4", ".mov", ".m4v", ".avi", ".mkv", ".webm"}
 # 内存中的视频元数据缓存：video_id -> VideoMetadata
 VIDEOS: dict[str, VideoMetadata] = {}
+_REGISTRY_LOCK = RLock()
 
 
 class UnsupportedVideoError(ValueError):
@@ -43,6 +46,7 @@ class EmptyUploadError(ValueError):
 
 
 _POSTER_EXECUTOR = ThreadPoolExecutor(max_workers=2, thread_name_prefix="pickleball-poster")
+logger = logging.getLogger(__name__)
 
 
 class VideoService:
@@ -142,20 +146,69 @@ class VideoService:
         _POSTER_EXECUTOR.submit(generate_poster, Path(file_path))
         return video_id
 
+    def register_imported_media(
+        self,
+        file_path: Path,
+        original_filename: str,
+        file_size: int,
+        *,
+        content_type: str,
+        video_id: str | None = None,
+        generate_cover: bool = True,
+    ) -> str:
+        """登记已写好的受管副本，可由导入任务在事务提交后再安排封面。"""
+        video_id = video_id or f"imp-{uuid4().hex[:10]}"
+        metadata = VideoMetadata(
+            id=video_id,
+            original_filename=original_filename,
+            content_type=content_type,
+            size_bytes=file_size,
+            path=str(file_path),
+            uploaded_at=datetime.now(UTC),
+            source="prerecorded_import",
+        )
+        with _REGISTRY_LOCK:
+            if self.get_video(video_id) is not None:
+                raise ValueError(f"导入视频 ID 已登记：{video_id}")
+            self.storage.write_json_atomic(self.storage.video_metadata_path(video_id), metadata.model_dump(mode="json"))
+            VIDEOS[video_id] = metadata
+        if generate_cover:
+            self.schedule_imported_poster(file_path)
+        return video_id
+
+    @staticmethod
+    def schedule_imported_poster(file_path: Path) -> None:
+        """异步生成导入副本的封面，失败沿用视频流封面的回退规则。"""
+        try:
+            _POSTER_EXECUTOR.submit(generate_poster, file_path)
+        except RuntimeError:
+            logger.warning("无法安排导入视频封面：%s", file_path, exc_info=True)
+
+    def unregister_imported_media(self, video_id: str, *, expected_path: Path | None = None) -> None:
+        """仅撤销导入视频登记，可按副本路径验证归属。"""
+        with _REGISTRY_LOCK:
+            metadata = self.get_video(video_id)
+            if metadata is None or metadata.source != "prerecorded_import":
+                return
+            if expected_path is not None and Path(metadata.path) != expected_path:
+                return
+            self.storage.video_metadata_path(video_id).unlink(missing_ok=True)
+            VIDEOS.pop(video_id, None)
+
     def get_video(self, video_id: str) -> VideoMetadata | None:
-        # 按 video_id 取元数据：先查内存缓存，缓存没有再读磁盘 JSON。
-        cached = VIDEOS.get(video_id)
-        if cached is not None:
-            return cached
+        # 读取登记与撤销串行，避免删除后把旧 JSON 重新载入缓存。
+        with _REGISTRY_LOCK:
+            cached = VIDEOS.get(video_id)
+            if cached is not None:
+                return cached
 
-        path = self.storage.video_metadata_path(video_id)
-        if not path.exists():
-            return None
+            path = self.storage.video_metadata_path(video_id)
+            if not path.exists():
+                return None
 
-        # model_validate：把普通 dict 还原成 Pydantic 模型对象
-        metadata = VideoMetadata.model_validate(self.storage.read_json(path))
-        VIDEOS[video_id] = metadata
-        return metadata
+            metadata = VideoMetadata.model_validate(self.storage.read_json(path))
+            VIDEOS[video_id] = metadata
+            return metadata
 
     def get_available_video(self, video_id: str | None) -> VideoMetadata | None:
         """Return metadata only when the referenced media file is currently readable."""
@@ -223,8 +276,7 @@ class VideoService:
                 result[metadata.id] = metadata
             except Exception:  # noqa: BLE001
                 continue
-        for video_id, metadata in VIDEOS.items():
-            result[video_id] = metadata
+        result.update(VIDEOS)
         return list(result.values())
 
 

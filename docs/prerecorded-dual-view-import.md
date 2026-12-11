@@ -166,7 +166,7 @@
 
 - `ok`：没有任何阻断错误（两路 `errors` 和顶层 `errors` 都为空）。
 - `import_key`：两路指纹都算出来才有，否则为 null。
-- `existing`：同一导入键已有有效素材时为 `{"take_id": "ct_..."}`。
+- `existing`：同一导入键已有素材时为 `{"take_id": "ct_..."}`。导入键即素材身份：受管副本暂时离线也指向这条素材，不会再复制一份；要重新导入需先在比赛库删除它。
 - `active_job`：同一导入键有进行中的任务时为 `{"job_id": "...", "status": "queued" | "running"}`。
 - `swapped_existing_take_id`：同一对文件已按相反机位导入时为那条素材的 take_id。
 - `storage.required_bytes` = 两路大小之和 + `capture_min_free_space_bytes`（1 GiB）。
@@ -176,6 +176,8 @@
 单路提醒码：`non_h264_codec`、`variable_frame_rate`、`already_registered_recording`（附 `video_id`）、`used_in_other_import`（附 `take_id`）。
 
 整体错误码（阻断）：`same_video`（同一路径或指纹相同）、`insufficient_space`、`storage_invalid`。
+
+如果创建受管目录或写入任务、视频登记、数据库会改动源文件所在目录，预检返回 `storage_invalid`，以遵守源目录只读约定。
 
 整体提醒码：`duration_mismatch`（相差超过 10 秒且超过较长一路的 5%）、`resolution_mismatch`、`fps_mismatch`（相差超过 1%）、`swapped_duplicate`（附 `take_id`）。
 
