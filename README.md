@@ -26,11 +26,19 @@ Windows 本机接手、模型清单与断点调试说明见 [本地接手说明]
 | 视觉算法 | OpenCV 4.10+, YOLO11（人体检测）, RTMPose26（姿态估计）, 单应性矩阵（球场投影） |
 | 测试 | Vitest（前端）, pytest + httpx（后端） |
 
-## 快速开��
+## 快速开始
+
+### Mac 双击安装与启动
+
+1. 双击 `install-pickleball.command`，按提示安装依赖。首次使用可以从旧电脑导入模型。
+2. 双击 `start-pickleball.command`。启动完成后会自动打开浏览器，关闭终端窗口后网站会继续运行。
+3. 使用完毕后，双击 `stop-pickleball.command` 停止网站。
+
+运行 `npm run app:doctor` 可查看本机自检。首次安装、安全提示、模型导入及故障处理见 [Mac 安装与启动](docs/Mac安装与启动.md)。
 
 ### 环境要求
 
-- **前端**：Node.js >= 20，npm >= 10
+- **前端**：Node.js 20.19+（20.x）或 22.12+，npm >= 10
 - **后端**：Python 3.11，pip，FFmpeg（录制功能需要）
 
 ### 安装
@@ -79,12 +87,6 @@ npm run app:stop
 预览代理与开发代理采用相同边界。代理拒绝非本机连接、陌生 Host 和跨来源浏览器请求。
 `dist/` 本身不包含代理，不能直接作为支持认证的远端部署方案；局域网/公网访问需要独立的会话认证与部署设计。
 
-macOS 用户也可使用根目录的便捷脚本双击启动/停止：
-- `start-pickleball.command`
-- `stop-pickleball.command`
-
-启动完成后可以直接关闭 `start-pickleball.command` 打开的终端窗口（点红色按钮或「终止」都行），网站会继续运行；要停止请双击 `stop-pickleball.command`。
-
 ### 配置
 
 后端所有配置通过 `PICKLEBALL_` 前缀的环境变量覆盖，默认值定义在 `backend/app/core/config.py`。常用配置项：
@@ -112,9 +114,8 @@ macOS 用户也可使用根目录的便捷脚本双击启动/停止：
 不会重启 Worker。若 Worker 进程异常退出，服务重启或下一次任务查询会将超过 heartbeat
 阈值的 `processing` 任务标记为“任务失联”，前端会停止轮询并提供“重新分析”入口。
 
-基础模式不需要 YOLO、RTMPose 或场线权重，模型能力会明确显示为不可用。需要真实模型时，
-先在 `models/` 放入可信的本地权重，再显式设置模型开关；启动脚本会先检查依赖和权重，
-失败时不会启动进程。后端基础依赖可按 `backend/requirements-py311.lock` 重建。
+基础模式可以录制、标定和查看已有结果。Mac 本机启动脚本默认在人物检测权重和视觉依赖齐全时开启模型推理。
+显式开启模型推理时，启动前会检查依赖和权重。后端基础依赖可按 `backend/requirements-py311.lock` 重建。
 
 ### 构建
 

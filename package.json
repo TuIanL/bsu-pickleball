@@ -4,6 +4,8 @@
   "version": "0.1.0",
   "type": "module",
   "scripts": {
+    "app:install": "bash scripts/install-mac.sh",
+    "app:doctor": "bash scripts/doctor-local-runtime.sh",
     "app:start": "bash scripts/start-local-runtime.sh",
     "app:stop": "bash scripts/stop-local-runtime.sh",
     "app:start:windows": "powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/start-local-runtime.ps1",

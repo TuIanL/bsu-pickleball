@@ -30,7 +30,7 @@ send_signal() {
 
   [[ -n "$pid" ]] || return 0
   err="$(/bin/kill "-$signal" "$pid" 2>&1)" && return 0
-  say "Could not send $signal to pid $pid: $err"
+  say "无法向进程 $pid 发送 $signal 信号：$err"
   return 1
 }
 
@@ -80,18 +80,18 @@ stop_recorded_process() {
   local descendants
 
   if [[ ! -f "$pid_file" ]]; then
-    say "$name: no recorded process."
+    say "${name}：没有记录的进程。"
     return
   fi
 
   pid="$(read_pid_file "$pid_file" || true)"
   if ! pid_is_running "$pid"; then
-    say "$name: stale pid $pid removed."
+    say "${name}：进程 $pid 已退出，已移除旧的 PID 记录。"
     rm -f "$pid_file"
     return
   fi
 
-  say "$name: stopping pid $pid..."
+  say "${name}：正在停止进程 $pid…"
   descendants="$(descendant_pids "$pid")"
   send_signal TERM "$pid" || true
   for child_pid in $descendants; do
@@ -99,7 +99,7 @@ stop_recorded_process() {
   done
 
   if ! wait_until_stopped "$pid"; then
-    say "$name: pid $pid did not stop cleanly; forcing shutdown."
+    say "${name}：进程 $pid 未正常退出，正在强制停止。"
     send_signal KILL "$pid" || true
     for child_pid in $descendants; do
       send_signal KILL "$child_pid" || true
@@ -107,7 +107,7 @@ stop_recorded_process() {
   fi
 
   if pid_is_running "$pid"; then
-    say "$name: pid $pid is still running; keeping $pid_file for the next stop attempt."
+    say "${name}：进程 $pid 仍在运行，已保留 $pid_file 供下次停止时使用。"
     return
   fi
 
@@ -129,7 +129,7 @@ stop_port_listeners() {
   # return success so `set -e` does not abort before checking the other port.
   [[ -n "$pids" ]] || return 0
 
-  say "$name: stopping remaining listener(s) on port $port..."
+  say "${name}：正在停止端口 $port 上剩余的监听进程…"
   for pid in $pids; do
     send_signal TERM "$pid" || true
   done
@@ -138,7 +138,7 @@ stop_port_listeners() {
   pids="$(listener_pids "$port")"
   [[ -n "$pids" ]] || return 0
 
-  say "$name: forcing remaining listener(s) on port $port..."
+  say "${name}：正在强制停止端口 $port 上剩余的监听进程…"
   for pid in $pids; do
     send_signal KILL "$pid" || true
   done
@@ -149,20 +149,20 @@ report_remaining_listener() {
   local port="$2"
 
   if command -v lsof >/dev/null 2>&1 && lsof -nP -iTCP:"$port" -sTCP:LISTEN >/dev/null 2>&1; then
-    say "$name port $port still has a listener that was not stopped from recorded runtime state:"
+    say "${name}端口 $port 仍有监听进程："
     lsof -nP -iTCP:"$port" -sTCP:LISTEN || true
   fi
 }
 
-say "Stopping Pickleball local runtime..."
-stop_recorded_process "Analysis worker" "$PID_DIR/analysis-worker.pid"
-stop_recorded_process "Backend" "$PID_DIR/backend.pid"
-stop_recorded_process "Frontend" "$PID_DIR/frontend.pid"
+say "正在停止瞬境…"
+stop_recorded_process "分析 Worker" "$PID_DIR/analysis-worker.pid"
+stop_recorded_process "后端" "$PID_DIR/backend.pid"
+stop_recorded_process "前端" "$PID_DIR/frontend.pid"
 
-stop_port_listeners "Frontend" "$FRONTEND_PORT"
-stop_port_listeners "Backend" "$BACKEND_PORT"
+stop_port_listeners "前端" "$FRONTEND_PORT"
+stop_port_listeners "后端" "$BACKEND_PORT"
 
-report_remaining_listener "Frontend" "$FRONTEND_PORT"
-report_remaining_listener "Backend" "$BACKEND_PORT"
+report_remaining_listener "前端" "$FRONTEND_PORT"
+report_remaining_listener "后端" "$BACKEND_PORT"
 
-say "Done. Logs remain in $LOG_DIR"
+say "停止操作已结束。日志保留在 $LOG_DIR"
