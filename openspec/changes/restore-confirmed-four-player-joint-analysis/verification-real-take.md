@@ -132,3 +132,27 @@ PY
 此处不再使用不存在的 `backend/scripts/four_player_quality.py`。旧 Job 的 `debugTraceEnabled=false`，没有持久化 `joint_debug_trace.json`；`f0_refinement_snapshot.v1.json` 仅保留已分配到 global 的观测，不包含所有 YOLO 原始检测或被 ROI/local lock 丢弃的候选。因此旧产物能确认 global/metric/P 标签断点，但不能单独区分 detector、ROI/local track 与 global association 的首断点。
 
 新 Job 的 `fused_diagnostics.json` 将在 `perception_stage_trace` 保存开场、长缺口、名册锚点和末段窗口内的逐视角 raw/ROI/local/candidate/association/metric 计数及当时的四槽锚点审计结论。该字段是固定窗口汇总，不是逐帧原始 YOLO dump；逐帧 Debug Replay 仍由 `debugTraceEnabled` 单独控制。
+
+## 2026-12-12 PB-015 只读复核
+
+详见[逐任务断点、首例和四组复现命令](breakpoint-trace.md)及[精简证据](evidence/breakpoints/)。只读追踪四份旧 Job 的名册、审计、raw/global、资格、Shot/Rally 和三类消费文件。旧任务独立审核 **FAIL**，没有生成新 Job。Windows 新代码的真实产物未在本机复验。
+
+- job-faf852782a 的 joint 只确认 P2，roster 还确认 P4，独立 bootstrap 四人均缺正式观测。3 次 P2 署名全早于锚点，39.333/49.867 秒无同刻 G1，50.233 秒 G1 合资格但为 epoch59，锚点为 epoch61。3 条个人 snapshot 和 3 条 normalized 引用了这些 Shot。
+- job-9a640b069a 无逐帧 debug，事件组合因导入错误失败。更早的 job-141790f07f、job-4d8304afbc 分别有 2、13 个署名 Shot 对应 fallback。后者 shot-123 在 123.7 秒映射 P2→G3，F[7116] 为 false，仍见 metric_snapshot.metrics[11] 的 shot_count 引用。
+- 1.3 部分证据可从仓库根目录执行下列命令（变量 p、a 同断点报告）。短片 cam_1 的 9306 条观测中 4 条 local=(0,0) 与 identity 不符，cam_2 的 4651 条均符合 rotate_180。53.866667 秒第二视角旋转后 y=-2.797 ft。场线矩形外 6839 条视角观测、5239 个 eligible 融合点。11.166667 秒起见 G1/G2 同绑 r80。observed bindings 重复 raw 98、lineage 121，涉及 113 tick。四组最终 fused 无同刻重复，未证明物理身份唯一。
+
+```sh
+"$p" -B backend/scripts/trace_identity_event_breakpoints.py "$a/job-faf852782a" \
+  --joint "$a/multiview/mvr_b6e5d8762956" --out "$(mktemp -d /private/tmp/pb015.XXXXXX)"
+```
+
+仍开放，未修改 tasks.md 勾选。后续真实运行需另行授权，算法修复另定范围。记录当前提交、模型和配置签名、同步 revision、正式标定与两机位方向、冻结名册 hash 和对应锚点，启用模型检测、joint_tracking_v2 与 debugTraceEnabled=true，保留逐 tick trace、阶段漏斗、独立审计及派生冲突文件。不要沿用旧 G 的历史。
+
+|任务|仍缺的验收证据|
+|---|---|
+|1.2|当前代码同 take 0–587.15 秒完整双摄新任务，逐层核对开场、152、289/292、444 秒与末段以及实际冻结锚点，覆盖 300.966667–310.3 秒，查明两名 A 端真人首次丢失阶段。旧全片 F0 只含已分配观测|
+|1.3|全片同刻 raw、局部、global、P 唯一性，实际标定与朝向核查，解释零坐标、边界和重复绑定并对照源帧|
+|6.2|上述窗口双机位原帧、四人叠加、逐人热力图和分层质量摘要的人工同人对照，核对 A/B 两端各两名且四人互异|
+|6.3|新任务原门槛逐人覆盖 ≥70%、最长缺口 ≤2 秒、四人唯一确认、两端各二、重复/互换/跨侧污染为零及全部硬约束。保留失败范围和首例，修复后另建 Job 复验|
+|6.5|合并上述证据独立给出当前版本 pass/fail，逐槽对照 joint、名册、正式观测、事件归属和指标引用。保留 30–587.15 秒 Windows 对照，不能用运行完成或短段通过代替|
+|8.14|原 0–120 秒同范围复验，人工核对 15 秒 G1 换人反例、P1/P2 场外接续和 P3 原点初始化。30–120 秒通过不覆盖此项|
