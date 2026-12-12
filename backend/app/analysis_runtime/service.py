@@ -23,18 +23,53 @@ def planner(jobs, db=None):
                    binding_validator=lambda request, sources: validate_binding(request, sources, db=db))
 
 
-def submit(jobs, request: AnalysisRequest, metadata, *, priority=0, expected_plan_hash=None, db=None):
-    from app.schemas.analysis import AnalysisJobSummary
+def submit(jobs, request: AnalysisRequest, metadata, *, priority=0, expected_plan_hash=None, db=None, video_id=None):
+    from app.services.analysis_job_record import AnalysisJobRecord
+    from app.services.recording_source_service import (
+        consistent, explicit_take, mismatch, prepared_video_id, registry, snapshot_for,
+    )
     if not jobs.storage.settings.modular_analysis_enabled:
         raise AnalysisRuntimeError("modular_submission_disabled", "模块任务提交已关闭")
+    from app.analysis_runtime.web_sources import verified_metadata
+
+    binding = request.source_binding
+    take_id = consistent(metadata.capture_take_id, binding.take_id if binding else None)
+    declared_video = consistent(video_id, metadata.videoId)
+    if declared_video is not None:
+        artifacts = artifact_store(jobs)
+        prepared = [artifacts.source(key) for key in request.source_ids]
+        if all(prepared):
+            ref = request.reference_view_id or prepared[0].view_id
+            for item in prepared:
+                if item.view_id == ref and item.video_id != declared_video:
+                    raise mismatch()
+    if take_id is not None:
+        with registry(db) as current:
+            take = explicit_take(current, take_id)
+            consistent(metadata.recording_session_id, take.source_session_id)
     plan = planner(jobs, db=db).plan(request)
+    reference = next(s for s in plan.sources if s.view_id == plan.reference_view_id)
+    if declared_video is not None and declared_video != reference.video_id:
+        raise mismatch()
+    metadata, registration = verified_metadata(metadata, plan.sources, binding, db=db, with_registration=True)
     if expected_plan_hash is not None and plan.plan_hash != expected_plan_hash:
         raise AnalysisRuntimeError("plan_preview_stale", "分析计划已变化，请重新预览")
-    from app.analysis_runtime.web_sources import verified_metadata
-    metadata = verified_metadata(metadata, plan.sources, request.source_binding, db=db)
     timestamp = now()
-    job = AnalysisJobSummary(
-        id="job-" + uuid4().hex[:12], status="queued", canonicalStatus="queued",
+    job_id = "job-" + uuid4().hex[:12]
+    bindings = tuple((s.video_id, s.view_id, s.camera_id) for s in plan.sources) if binding else ()
+    # An unbound multi-input CLI run has no unique Registry asset.
+    if registration:
+        for item in plan.sources:
+            if not prepared_video_id(item):
+                raise mismatch()
+        identity = reference.video_id
+    else:
+        identity = prepared_video_id(reference) if len(plan.sources) == 1 else None
+    snapshot = snapshot_for(registration, identity, bindings, declared_by="modular")
+    job = AnalysisJobRecord(
+        recordingSourceSnapshot=snapshot,
+        trustedArtifactLocation=jobs.storage.trusted_location(job_id, snapshot, registration),
+        id=job_id, status="queued", canonicalStatus="queued",
         displayStatus="queued", stage="modular", progress=0, stages=[],
         metadata=metadata, createdAt=timestamp, updatedAt=timestamp, queuedAt=timestamp,
         analysisEngine="modular_v1", planId=plan.plan_id, planHash=plan.plan_hash,
@@ -42,7 +77,7 @@ def submit(jobs, request: AnalysisRequest, metadata, *, priority=0, expected_pla
         analysisMode="real", priority=priority, frameStride=plan.sampling.stride,
         clipStartMs=plan.requested_window.start_ms, clipEndMs=plan.requested_window.end_ms,
         inputSignature=plan.plan_hash, configSignature="modular_v1",
-        videoId=next((s.video_id for s in plan.sources if s.view_id==plan.reference_view_id), None),
+        videoId=identity,
         recordingSessionId=metadata.recording_session_id, cameraSlot=metadata.camera_slot,
         analysisTargets=list(plan.targets),
         reportId=None, referenceViewId=plan.reference_view_id, nodeRuns=[
@@ -50,7 +85,7 @@ def submit(jobs, request: AnalysisRequest, metadata, *, priority=0, expected_pla
                     implementation_id=n.implementation.implementation_id, implementation_version=n.implementation.version,
                     configuration_digest=digest({"parameters": n.parameters, "model": model_identity(n.model)})) for n in plan.nodes],
     )
-    payload = artifact_store(jobs).submit(plan, job.model_dump(mode="json"), new_version=request.new_version)
+    payload = artifact_store(jobs).submit(plan, job, new_version=request.new_version, db=db)
     return jobs.get(payload["id"])
 
 

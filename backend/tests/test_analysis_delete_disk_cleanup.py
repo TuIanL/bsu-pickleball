@@ -79,7 +79,10 @@ def test_delete_capture_job_removes_full_artifact_dir_preserves_recording(monkey
 
     take_dir = tmp_path / "take"
     take_dir.mkdir(parents=True, exist_ok=True)
-    job = _create_completed_job(mock_analysis, make_metadata(capture_take_id="CT_001"))
+    # Historical fixture: a new submission with an invented Take must be rejected.
+    job = mock_analysis._JOB_STORE.create_job(AnalysisJobCreate(metadata=make_metadata(capture_take_id="CT_001")))
+    job = mock_analysis._JOB_STORE.update(job.id, status="completed", canonicalStatus="succeeded")
+    assert job.status == "completed"
     job.videoId = "capture-video"
     job.calibrationId = "capture-calibration"
     storage.register_capture_job(job.id, take_dir)

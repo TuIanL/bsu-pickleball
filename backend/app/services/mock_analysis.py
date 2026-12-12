@@ -22,6 +22,7 @@ from uuid import uuid4
 
 from fastapi import BackgroundTasks
 
+from app.services.analysis_job_record import AnalysisJobRecord, decode_record, record_payload
 from app.schemas.analysis import (
     ANALYSIS_ERROR_CODES,
     AnalysisDeleteResult,
@@ -242,12 +243,14 @@ def create_analysis_job(
     #   - 无 videoId（demo）：直接返回一个已完成任务 + 样例报告。
     _sync_orchestration_storage()
     now = utc_now()
+    from app.services.recording_source_service import normalize_request, verify_single, snapshot_for
 
+    payload = normalize_request(payload)
     if payload.analysisEngine == "modular_v1":
         from app.analysis_runtime.service import submit
         request = payload.modularRequest.model_copy(update={"new_version": payload.modularRequest.new_version or payload.requestNewVersion})
         job = submit(_JOB_STORE, request, payload.metadata, priority=payload.priority,
-                     expected_plan_hash=payload.expectedPlanHash, db=db)
+                     expected_plan_hash=payload.expectedPlanHash, db=db, video_id=payload.videoId)
         if _WORKER is not None:
             _WORKER.notify()
         return job
@@ -277,12 +280,16 @@ def create_analysis_job(
             _WORKER.notify()
         return parent
 
+    payload, registration = verify_single(payload, db)
+    source = snapshot_for(registration, payload.videoId)
     if payload.videoId:
-        if video_service.get_video(payload.videoId) is None:
+        if registration is None and video_service.get_video(payload.videoId) is None:
             # 视频找不到 → 直接创建一个失败任务（带清晰错误信息）
             job_id = f"job-{uuid4().hex[:10]}"
             report_id = f"PV-{job_id.upper()}"
-            job = AnalysisJobSummary(
+            job = AnalysisJobRecord(
+                recordingSourceSnapshot=source,
+                trustedArtifactLocation=_STORAGE.trusted_location(job_id, source),
                 id=job_id,
                 status="failed",
                 canonicalStatus="failed",
@@ -328,10 +335,12 @@ def create_analysis_job(
             roster_hash=context_plan.get("roster_hash"),
             context_input_hash=context_plan.get("context_input_hash"),
         )
-        if not payload.requestNewVersion:
-            existing = _JOB_STORE.find_by_signature(input_signature, config_signature)
-            if existing is not None:
-                return existing
+        from app.services.recording_source_service import select_candidate
+        existing = select_candidate(
+            _JOB_STORE.find_all_by_signature(input_signature, config_signature), source, db=db,
+        )
+        if existing is not None and not payload.requestNewVersion:
+            return existing
 
         # 去重通过后才落盘名册与上下文，避免为未创建的 Job 留下孤儿记录。
         if context_plan and db is not None:
@@ -345,13 +354,15 @@ def create_analysis_job(
 
         if background_tasks is not None and _WORKER is not None and _worker_is_embedded():
             # embedded 兼容模式仍可由 Web 请求触发指定任务；external 模式只入队。
-            job = _JOB_STORE.create_job(payload, job_id=planned_job_id, **_context_kwargs(context_fields))
+            job = _JOB_STORE.create_job(payload, job_id=planned_job_id, source=source,
+                                        registration=registration, previous=existing, **_context_kwargs(context_fields))
             with _LOCK:
                 JOBS[job.id] = job
             background_tasks.add_task(run_analysis_job, job.id, payload, job.reportId or f"PV-{job.id.upper()}")
         else:
             # 非 Web 场景（如脚本）：创建任务并通知 Worker；若 Worker 没启用则同步跑一个
-            job = _JOB_STORE.create_job(payload, job_id=planned_job_id, **_context_kwargs(context_fields))
+            job = _JOB_STORE.create_job(payload, job_id=planned_job_id, source=source,
+                                        registration=registration, previous=existing, **_context_kwargs(context_fields))
             with _LOCK:
                 JOBS[job.id] = job
             if _WORKER is not None:
@@ -365,7 +376,9 @@ def create_analysis_job(
     # 没有 videoId → demo 模式：直接造一个"已完成"的任务 + 样例报告
     job_id = f"job-{uuid4().hex[:10]}"
     report_id = f"PV-{job_id.upper()}"
-    job = AnalysisJobSummary(
+    job = AnalysisJobRecord(
+        recordingSourceSnapshot=source,
+        trustedArtifactLocation=_STORAGE.trusted_location(job_id, source),
         id=job_id,
         status="completed",
         canonicalStatus="succeeded",
@@ -409,10 +422,10 @@ def run_analysis_job(job_id: str, payload: AnalysisJobCreate, report_id: str) ->
 
 def _update_job(job: AnalysisJobSummary, **updates: object) -> AnalysisJobSummary:
     # 内部：局部更新一个任务对象并保存（不落 JobStore，直接走 _save_job）。
-    payload = job.model_dump()
+    payload = record_payload(job)
     payload.update(updates)
     payload["updatedAt"] = datetime.now(UTC).isoformat()
-    updated = AnalysisJobSummary.model_validate(payload)
+    updated = decode_record(payload)
     return _save_job(updated)
 
 
@@ -479,7 +492,7 @@ def list_analysis_jobs(
 def _load_job_from_path(path: Path, storage: StorageService) -> AnalysisJobSummary | None:
     # 内部：从磁盘读一个任务 JSON（损坏的忽略）。
     try:
-        return AnalysisJobSummary.model_validate(storage.read_json(path))
+        return decode_record(storage.read_json(path))
     except Exception as exc:  # noqa: BLE001 - corrupted persisted jobs should not break the task list.
         logger.warning("Skipping unreadable analysis job summary %s: %s", path, exc)
         return None
@@ -550,6 +563,7 @@ def _resolve_parent_video_source(job: AnalysisJobSummary) -> AnalysisJobSummary 
 
 def get_mock_report(job_id: str) -> AnalysisReport | None:
     # 按 job_id 取报告：先查内存，再查磁盘。
+    _STORAGE.trusted_job_root(job_id)
     cached = REPORTS.get(job_id)
     if cached is not None:
         return cached
@@ -568,7 +582,7 @@ def get_pipeline_result(job_id: str) -> AnalysisPipelineResult | None:
     # 读取当前 Worker 原子发布到磁盘的流水线结果。
     job = get_mock_job(job_id)
     if job is not None:
-        _STORAGE.resolve_capture_job_root(job_id, job.metadata.capture_take_id)
+        _STORAGE.resolve_capture_job_root(job_id, job.metadata.capture_take_id, True)
 
     # Worker 正在尝试或重试时，结果文件可能还留有上次 attempt 的内容；
     # marker 优先于缓存和磁盘结果，避免把未完成的产物当作成功结果返回。
@@ -633,7 +647,7 @@ def delete_analysis_job(job_id: str, *, allow_internal: bool = False) -> Analysi
 
     from app.analysis_runtime.service import artifact_store
     module_artifacts = artifact_store(_JOB_STORE)
-    private_root = _STORAGE.capture_job_root(job_id) or (_STORAGE.outputs_dir / job_id)
+    private_root = _STORAGE._job_artifact_root(job_id)
     if module_artifacts.source_pins(private_root, excluding_job=job_id):
         return AnalysisDeleteResult(job_id=job_id, status="blocked", detail="私有目录含仍被使用的源文件，请先保留这些证据")
 
@@ -647,10 +661,6 @@ def delete_analysis_job(job_id: str, *, allow_internal: bool = False) -> Analysi
         JOBS.pop(job_id, None)
         REPORTS.pop(job_id, None)
         RESULTS.pop(job_id, None)
-
-    # 同时从 JobStore 删除，防止 list_analysis_jobs 重新加载
-    module_artifacts.unlink_job(job_id)
-    _JOB_STORE.delete(job_id)
 
     # 逐个删除各类产物文件，并记录被删路径
     deleted_paths = []
@@ -675,11 +685,14 @@ def delete_analysis_job(job_id: str, *, allow_internal: bool = False) -> Analysi
     # 删除该 job 的完整产物目录：capture job 为 <take_dir>/analysis/<job_id>（含 analysis_overlay.mp4、
     # position_visualizations/、fused_* 等清单外产物），非 capture 为 <outputs_dir>/<job_id>。
     # 删除前做路径安全校验，避免误删录制目录。
-    artifact_root = _STORAGE.capture_job_root(job_id) or (_STORAGE.outputs_dir / job_id)
+    artifact_root = _STORAGE._job_artifact_root(job_id)
     if _is_safe_artifact_root(artifact_root, job_id, _STORAGE.outputs_dir):
         if artifact_root.exists():
             _STORAGE.delete_path_tree(artifact_root)
             deleted_paths.append(str(artifact_root))
+
+    module_artifacts.unlink_job(job_id)
+    _JOB_STORE.delete(job_id)
 
     # 上传分析的私有视频允许随任务回收；CaptureTake/录制 session 产生的媒体和
     # 标定属于录制资产，删除分析时必须保留，尤其是双摄 child 的级联删除路径。
@@ -803,7 +816,7 @@ def _remaining_jobs(excluded_job_id: str | None = None) -> list[AnalysisJobSumma
     if jobs_dir.exists():
         for path in sorted(jobs_dir.glob("*.json")):
             try:
-                job = AnalysisJobSummary.model_validate(_STORAGE.read_json(path))
+                job = decode_record(_STORAGE.read_json(path))
             except Exception:  # noqa: BLE001 - unreadable legacy jobs should be ignored here.
                 continue
             if job.id != excluded_job_id:

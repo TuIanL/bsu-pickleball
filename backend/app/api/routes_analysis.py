@@ -235,7 +235,18 @@ def create_analysis_job_route(payload: AnalysisJobCreate, db: Session = Depends(
     except ValueError as exc:
         from app.analysis_runtime.hashing import AnalysisRuntimeError
         if isinstance(exc, AnalysisRuntimeError):
-            return JSONResponse(status_code=409 if exc.code == "plan_preview_stale" else 400, content={"code": exc.code, "message": "模块请求无法执行，请检查参数或准备状态", "details": redact_public_strings(exc.details)})
+            statuses = {
+                "recording_source_required": 400,
+                "recording_source_not_found": 404,
+                "source_ownership_mismatch": 409,
+                "recording_source_unavailable": 503,
+                "location_unavailable": 503,
+            }
+            message = str(exc) if exc.code in statuses else "模块请求无法执行，请检查参数或准备状态"
+            status = 409 if exc.code == "plan_preview_stale" else statuses.get(exc.code, 400)
+            return JSONResponse(status_code=status, content=redact_public_strings({
+                "code": exc.code, "message": message, "details": None if exc.code in statuses else exc.details,
+            }))
         # 双摄 preflight 不通过：返回结构化失败原因（不静默退化）
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
@@ -332,7 +343,7 @@ def read_analysis_result(job_id: str) -> AnalysisPipelineResult | AnalysisJobSum
     if job.canonicalStatus == "interrupted":
         return _public_job_payload(job)
 
-    _STORAGE.resolve_capture_job_root(job_id, job.metadata.capture_take_id)
+    _STORAGE.resolve_capture_job_root(job_id, job.metadata.capture_take_id, True)
 
     result = get_pipeline_result(job_id)
     if result is not None:
@@ -377,7 +388,8 @@ def read_analysis_run_trace(job_id: str) -> JSONResponse:
             status_code=404,
             content={"code": "not_found", "message": "Analysis job not found.", "job_id": job_id},
         )
-    trace_path = _STORAGE.resolve_run_trace_path(job_id, job.metadata.capture_take_id)
+    _STORAGE.resolve_capture_job_root(job_id, job.metadata.capture_take_id, True)
+    trace_path = _STORAGE.resolve_run_trace_path(job_id)
     legacy_job = job.retryHistory == [] and job.failureEvidence is None and job.runTrace is None
     payload = read_job_run_trace(trace_path, legacy_job=legacy_job)
     return JSONResponse(
@@ -652,7 +664,7 @@ def read_analysis_artifact(
     if job is None:
         raise HTTPException(status_code=404, detail="Analysis job not found")
 
-    _STORAGE.resolve_capture_job_root(job_id, job.metadata.capture_take_id)
+    _STORAGE.resolve_capture_job_root(job_id, job.metadata.capture_take_id, True)
 
     # 下面一大段 if / elif 就是：根据 artifact 名称，
     # 用存储服务（_STORAGE）拼出对应的磁盘文件路径。

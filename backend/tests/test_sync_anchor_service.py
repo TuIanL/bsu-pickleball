@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+from contextlib import nullcontext
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -30,10 +31,28 @@ class _Query:
     def first(self):
         return self.value
 
+    def filter_by(self, **kwargs):
+        return self
+
+    def limit(self, count):
+        assert count == 2
+        return self
+
+    def all(self):
+        return [self.value]
+
+    def __iter__(self):
+        return iter(())
+
 
 class _Db:
     def __init__(self, take: CaptureTake):
         self.take = take
+
+    no_autoflush = nullcontext()
+
+    def get(self, model, key):
+        return self.take if key == self.take.id else None
 
     def query(self, model):
         return _Query(self.take)
@@ -54,6 +73,7 @@ def _take(tmp_path: Path, *, mode: CaptureMode = CaptureMode.dual) -> CaptureTak
     (session_dir / "metadata" / "recording_session.json").write_text(
         json.dumps(
             {
+                "session_id": "sync-1",
                 "camera_slots": {
                     "cam_1": {"camera_id": "camera-a"},
                     "cam_2": {"camera_id": "camera-b"},
@@ -303,6 +323,7 @@ def test_web_take_preparation_and_verified_ownership(tmp_path, monkeypatch):
     take, service = _service(tmp_path)
     service.confirm(take.id, _confirm())
     monkeypatch.setattr(web_sources, "SyncAnchorAssetService", lambda db: service)
+    monkeypatch.setattr("app.services.recording_source_service.video_service", service.video_service)
     calls = []
     def prepare(store, path, **kwargs):
         calls.append(kwargs)

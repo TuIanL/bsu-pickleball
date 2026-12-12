@@ -149,9 +149,15 @@ def _coordinator_with_patches(monkeypatch, tmp_path):
     import app.services.multiview_coordinator as mc
 
     storage = make_temp_storage(tmp_path)
+    monkeypatch.setattr(mock_analysis, "JOBS", {})
     monkeypatch.setattr("app.services.mock_analysis._STORAGE", storage)
     mock_analysis._sync_orchestration_storage()
     # 绕过 DB/视频/标定依赖
+    from app.services.recording_source_service import Registration
+    monkeypatch.setattr(mc, "verify_parent", lambda payload, ref: Registration(
+        "sync_recording", "sync_test", payload.metadata.capture_take_id,
+        {"cam_1": "v1", "cam_2": "v2"}, {"cam_1": "camera-a", "cam_2": "camera-b"}, {}, None, None,
+    ))
     monkeypatch.setattr(mc, "preflight_multiview", lambda payload, **kw: mc.PreflightResult(ok=True, issues=[]))
     monkeypatch.setattr(mc, "_check_capture_take_dir", lambda ctid: str(tmp_path / "take"))
     return mock_analysis, mc
@@ -427,14 +433,15 @@ def test_delete_by_recording_session_active_parent_blocked(monkeypatch, tmp_path
 def test_delete_by_recording_session_matches_single_view_job(monkeypatch, tmp_path):
     mock_analysis, _ = _coordinator_with_patches(monkeypatch, tmp_path)
 
-    # 从录制创建的失败单摄任务（video 不存在 → failed，终态可删），归属 recording_session_id
-    job = mock_analysis.create_analysis_job(
+    # Seed a historical failed job. New submissions must reject this nonexistent Take.
+    job = mock_analysis._JOB_STORE.create_job(
         AnalysisJobCreate(
             metadata=make_metadata(capture_take_id="CT_001", recording_session_id="sync_test"),
             videoId="v_unknown",
             calibrationId="cal1",
         )
     )
+    job = mock_analysis._JOB_STORE.update(job.id, status="failed", canonicalStatus="failed")
     assert job.status == "failed"
     results = mock_analysis.delete_analysis_by_recording_session("sync_test")
     assert [r.job_id for r in results] == [job.id]
@@ -445,9 +452,10 @@ def test_delete_by_recording_session_matches_single_view_job(monkeypatch, tmp_pa
 def test_delete_by_recording_session_no_match_returns_empty(monkeypatch, tmp_path):
     mock_analysis, _ = _coordinator_with_patches(monkeypatch, tmp_path)
 
-    parent = mock_analysis.create_analysis_job(
+    parent = mock_analysis._JOB_STORE.create_job(
         AnalysisJobCreate(metadata=make_metadata(capture_take_id="CT_OTHER"))
     )
+    mock_analysis._JOB_STORE.update(parent.id, status="completed", canonicalStatus="succeeded")
     results = mock_analysis.delete_analysis_by_recording_session("sync_other")
     assert results == []
     assert mock_analysis.get_mock_job(parent.id) is not None

@@ -178,13 +178,46 @@ class StorageService:
         self._capture_job_degradation.setdefault(job_id, reason)
         return True
 
-    def resolve_capture_job_root(self, job_id: str, capture_take_id: str | None = None) -> Path | None:
+    def trusted_location(self, job_id, source, registration=None):
+        from app.services.job_artifact_location import namespace
+        return namespace(self, job_id, source, registration)[0]
+
+    def trusted_job_root(self, job_id):
+        from app.services.job_artifact_location import persisted_root
+        return persisted_root(self, job_id)
+
+    def resolve_capture_job_root(
+        self, job_id: str, capture_take_id: str | None = None, read_only: bool = False,
+    ) -> Path | None:
+        trusted = self.trusted_job_root(job_id)
+        if trusted is not None:
+            return trusted
         with self._capture_job_roots_lock:
             self._restore_degraded_root(job_id)
             reason = self._capture_job_degradation.get(job_id)
             if reason is not None:
                 return self._degraded_artifact_root(job_id)
             root = self._capture_job_roots.get(job_id)
+            if read_only:
+                # Reader compatibility for already published Take namespaces.
+                # Never register a new directory or write a degraded marker on GET.
+                if root is not None:
+                    if not root.is_dir():
+                        from app.services.job_artifact_location import LocationUnavailable
+                        raise LocationUnavailable()
+                    return root
+                if capture_take_id:
+                    try:
+                        session_root = self._read_capture_session_dir(capture_take_id)
+                    except CaptureSessionResolutionError:
+                        return None
+                    if session_root is not None:
+                        candidate = self._safe_join(session_root, "analysis", job_id)
+                        if candidate.is_dir() and candidate == session_root / "analysis" / job_id:
+                            self._capture_job_roots[job_id] = candidate
+                            self._capture_job_session_dirs[job_id] = session_root
+                            return candidate
+                return None
             if root is not None:
                 session_root = self._capture_job_session_dirs.get(job_id)
                 if session_root is not None and not session_root.is_dir():
@@ -205,6 +238,9 @@ class StorageService:
         return self._safe_join(self.outputs_dir, "_degraded", job_id)
 
     def _job_artifact_root(self, job_id: str) -> Path:
+        trusted = self.trusted_job_root(job_id)
+        if trusted is not None:
+            return trusted
         with self._capture_job_roots_lock:
             self._restore_degraded_root(job_id)
             if job_id in self._capture_job_degradation:
@@ -290,7 +326,7 @@ class StorageService:
         """Return a stable logical reference without exposing a local absolute path."""
         if path is None:
             return None
-        root = self.capture_job_root(job_id)
+        root = self.trusted_job_root(job_id) or self.capture_job_root(job_id)
         prefix = f"analysis/{job_id}"
         if root is None and self.capture_job_degradation_reason(job_id):
             root = self._degraded_artifact_root(job_id)
@@ -317,7 +353,8 @@ class StorageService:
         from app.schemas.pipeline import AnalysisArtifacts
 
         if (
-            self.capture_job_root(result.job_id) is None
+            self.trusted_job_root(result.job_id) is None
+            and self.capture_job_root(result.job_id) is None
             and self.capture_job_degradation_reason(result.job_id) is None
         ):
             return result
@@ -418,6 +455,9 @@ class StorageService:
     # ------------------------------------------------------------------
 
     def output_json_path(self, job_id: str) -> Path:
+        trusted = self.trusted_job_root(job_id)
+        if trusted is not None:
+            return self._safe_join(trusted, "result.json")
         # 整个分析任务的汇总结果 JSON
         with self._capture_job_roots_lock:
             use_job_root = job_id in self._capture_job_roots or job_id in self._capture_job_degradation
@@ -463,6 +503,9 @@ class StorageService:
         return self._safe_join(self.outputs_dir, "jobs")
 
     def report_json_path(self, job_id: str) -> Path:
+        trusted = self.trusted_job_root(job_id)
+        if trusted is not None:
+            return self._safe_join(trusted, "report.json")
         # 前端展示用报告 JSON
         return self._safe_join(self.outputs_dir, "reports", f"{job_id}.json")
 

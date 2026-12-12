@@ -62,7 +62,8 @@ def validate_binding(request, sources, *, db=None):
     binding = request.source_binding
     if binding is None:
         return
-    with session(db) as current:
+    from app.services.recording_source_service import registry
+    with registry(db) as current:
         _take, status, sync = take_context(current, binding.take_id)
         expected = {(p.registered_video_id, p.slot, p.camera_id) for p in status.provenance}
         actual = {(s.video_id, s.view_id, s.camera_id) for s in sources}
@@ -72,40 +73,18 @@ def validate_binding(request, sources, *, db=None):
             raise AnalysisRuntimeError("source_binding_stale", "来源或同步已变化，请重新准备")
 
 
-def verified_metadata(metadata, sources, binding, *, db=None):
-    """仅使用登记信息验证归属；无录制声明的旧 CLI 保持兼容。"""
-    take_id = binding.take_id if binding else metadata.capture_take_id
-    if binding and metadata.capture_take_id not in (None, binding.take_id):
-        raise AnalysisRuntimeError("source_ownership_mismatch", "录制关联与来源不一致")
-    if take_id:
-        with session(db) as current:
-            service = SyncAnchorAssetService(current)
-            try:
-                take = service._take(take_id)
-            except SyncAnchorNotFoundError as exc:
-                raise AnalysisRuntimeError("source_ownership_mismatch", "录制不存在") from exc
-            registered = service._registered_inputs(take)
-            allowed = {p["registered_video_id"] for p in registered}
-            if (not {s.video_id for s in sources} <= allowed
-                    or metadata.recording_session_id not in (None, take.source_session_id)):
-                raise AnalysisRuntimeError("source_ownership_mismatch", "录制关联与来源不一致")
-            if metadata.camera_slot and (len(sources) != 1 or not any(
-                p["slot"] == metadata.camera_slot and p["registered_video_id"] == sources[0].video_id for p in registered
-            )):
-                raise AnalysisRuntimeError("source_ownership_mismatch", "录制机位与来源不一致")
-            return metadata.model_copy(update={"capture_take_id": take.id, "recording_session_id": take.source_session_id})
-    if metadata.recording_session_id:
-        from app.camera.sync_recorder_service import sync_recording_service
-        from app.camera.session_service import session_service
-        recording = sync_recording_service.get_session(metadata.recording_session_id)
-        if recording is not None:
-            slots = recording.registered_video_ids or {}
-            allowed = set(slots.values())
-            if metadata.camera_slot and (len(sources) != 1 or slots.get(metadata.camera_slot) != sources[0].video_id):
-                raise AnalysisRuntimeError("source_ownership_mismatch", "录制机位与来源不一致")
-        else:
-            recording = session_service.get_session(metadata.recording_session_id)
-            allowed = {recording.video_id} if recording else set()
-        if not recording or not {s.video_id for s in sources} <= allowed:
-            raise AnalysisRuntimeError("source_ownership_mismatch", "录制关联与来源不一致")
-    return metadata
+def verified_metadata(metadata, sources, binding, *, db=None, with_registration=False):
+    """No single-camera call to take_context: it requires two synced views."""
+    from app.services.recording_source_service import consistent, registry, registration, mismatch
+
+    take_id = consistent(metadata.capture_take_id, binding.take_id if binding else None)
+    reg = None
+    if take_id is not None or metadata.recording_session_id is not None:
+        if len(sources) > 1 and not binding:
+            raise mismatch()
+        with registry(db) as current:
+            reg = registration(current, metadata.recording_session_id, take_id,
+                               [s.video_id for s in sources], metadata.camera_slot)
+        metadata = metadata.model_copy(update={"capture_take_id": reg.take_id,
+                                               "recording_session_id": reg.session_id})
+    return (metadata, reg) if with_registration else metadata

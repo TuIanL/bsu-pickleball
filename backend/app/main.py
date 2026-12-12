@@ -2,6 +2,7 @@ import os as _os
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, HTTPException, Request
+from app.services.job_artifact_location import LocationUnavailable
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.openapi.docs import get_redoc_html, get_swagger_ui_html
 from fastapi.responses import JSONResponse
@@ -102,6 +103,11 @@ async def local_redoc(request: Request):
     return get_redoc_html(openapi_url="/openapi.json", title=f"{settings.app_name} API")
 
 # 添加跨域资源共享 (CORS) 中间件
+@app.exception_handler(LocationUnavailable)
+async def artifact_location_unavailable(request: Request, exc: LocationUnavailable):
+    return JSONResponse(status_code=503, content={"code": exc.code, "message": str(exc), "details": None})
+
+
 app.add_middleware(
     CORSMiddleware,
     allow_credentials=True,

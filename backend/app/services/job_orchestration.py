@@ -26,6 +26,8 @@ from typing import TypeVar
 ExecutorResult = TypeVar("ExecutorResult")
 
 from app.core.config import get_settings, rally_context_enabled_for
+from app.services.job_artifact_location import LocationUnavailable
+from app.services.analysis_job_record import AnalysisJobRecord, decode_record, record_payload
 from app.schemas.analysis import (
     ANALYSIS_ERROR_CODES,
     STABLE_ANALYSIS_STAGE_IDS,
@@ -295,7 +297,7 @@ def normalize_job(job: AnalysisJobSummary) -> AnalysisJobSummary:
     if canonical_to_display_status(canonical) != job.status:
         canonical = display_to_canonical_status(job.status)
     display = canonical_to_display_status(canonical)
-    payload = job.model_dump()
+    payload = record_payload(job)
     payload["canonicalStatus"] = canonical
     payload["status"] = display
     payload["displayStatus"] = display
@@ -303,7 +305,7 @@ def normalize_job(job: AnalysisJobSummary) -> AnalysisJobSummary:
         payload["stages"] = []
         payload["stage"] = "modular"
         payload["reportId"] = None
-        return AnalysisJobSummary.model_validate(payload)
+        return decode_record(payload)
     mode = resolve_progress_mode(
         payload.get("analysisKind"), payload.get("executionMode"), bool(payload.get("segmentationRequired"))
     )
@@ -331,7 +333,7 @@ def normalize_job(job: AnalysisJobSummary) -> AnalysisJobSummary:
         payload["publicErrorMessage"] = job.errorMessage
     if payload.get("errorMessage") is None and job.publicErrorMessage:
         payload["errorMessage"] = job.publicErrorMessage
-    return AnalysisJobSummary.model_validate(payload)
+    return decode_record(payload)
 
 
 def stage_from_pipeline(stage: PipelineStageResult) -> AnalysisStage:
@@ -534,19 +536,19 @@ class JobStore:
         self._jobs: dict[str, AnalysisJobSummary] = {}
         self._import_legacy_jobs()
 
-    def _model(self, payload: dict[str, object]) -> AnalysisJobSummary:
-        return normalize_job(AnalysisJobSummary.model_validate(payload))
+    def _model(self, payload: dict[str, object]) -> AnalysisJobRecord:
+        return normalize_job(decode_record(payload))
 
     def _payload(self, job: AnalysisJobSummary) -> dict[str, object]:
-        return self._model(job.model_dump(mode="json")).model_dump(mode="json")
+        return record_payload(self._model(record_payload(job)))
 
-    def _persist_payload(self, payload: dict[str, object] | None) -> AnalysisJobSummary | None:
+    def _persist_payload(self, payload: dict[str, object] | None) -> AnalysisJobRecord | None:
         if payload is None:
             return None
         job = self._model(payload)
         with self._lock:
             self._jobs[job.id] = job
-            self.storage.write_json_atomic(self.storage.job_json_path(job.id), job.model_dump(mode="json"))
+            self.storage.write_json_atomic(self.storage.job_json_path(job.id), record_payload(job))
         return job
 
     def _import_legacy_jobs(self) -> int:
@@ -557,7 +559,7 @@ class JobStore:
         if jobs_dir.exists():
             for path in sorted(jobs_dir.glob("*.json")):
                 try:
-                    payloads.append(self._payload(AnalysisJobSummary.model_validate(self.storage.read_json(path))))
+                    payloads.append(self._payload(decode_record(self.storage.read_json(path))))
                 except Exception as exc:  # noqa: BLE001
                     logger.warning("Skipping unreadable legacy analysis job %s: %s", path, exc)
         return self.control_plane.import_legacy(payloads)
@@ -569,7 +571,7 @@ class JobStore:
         if jobs_dir.exists():
             for path in sorted(jobs_dir.glob("*.json")):
                 try:
-                    payloads.append(self._payload(AnalysisJobSummary.model_validate(self.storage.read_json(path))))
+                    payloads.append(self._payload(decode_record(self.storage.read_json(path))))
                 except Exception as exc:  # noqa: BLE001
                     logger.warning("Skipping unreadable legacy analysis job %s: %s", path, exc)
         return self.control_plane.import_legacy(payloads, force=True)
@@ -585,12 +587,27 @@ class JobStore:
         context_input_hash: str | None = None,
         context_set_hash: str | None = None,
         context_status: str | None = None,
+        source=None,
+        location=None,
+        registration=None,
+        previous: AnalysisJobRecord | None = None,
+        location_parent: AnalysisJobRecord | None = None,
     ) -> AnalysisJobSummary:
         now = utc_now()
         input_sig, config_sig = analysis_signature(
             payload, roster_hash=roster_hash, context_input_hash=context_input_hash
         )
         job_id = job_id or f"job-{uuid4().hex[:10]}"
+        if location_parent is not None:
+            # Late children inherit the verified frozen container, even after restart.
+            self.storage.trusted_job_root(location_parent.id)
+            parent_location = location_parent.trustedArtifactLocation
+            key = job_id if parent_location.storageId == "outputs" else "analysis/" + job_id
+            location = parent_location.model_copy(update={
+                "jobId": job_id, "relativeKey": key, "sourceFingerprint": source.fingerprint,
+            })
+        if source is not None and location is None:
+            location = self.storage.trusted_location(job_id, source, registration)
         report_id = report_id or f"PV-{job_id.upper()}"
         mode = "real" if payload.calibrationId else "limited" if payload.videoId else "demo"
         settings = get_settings()
@@ -600,7 +617,10 @@ class JobStore:
             bool(payload.segmentationRequired if payload.segmentationRequired is not None else settings.match_state_segmentation_enabled),
         )
         initial_stage = "queue" if progress_mode == "single_view" else stage_ids(progress_mode)[0]
-        job = AnalysisJobSummary(
+        job = AnalysisJobRecord(
+            recordingSourceSnapshot=source, trustedArtifactLocation=location,
+            previousJobId=previous.id if previous else None,
+            analysisVersion=previous.analysisVersion + 1 if previous else 1,
             id=job_id,
             status="queued",
             canonicalStatus="queued",
@@ -670,11 +690,11 @@ class JobStore:
 
     def save(self, job: AnalysisJobSummary) -> AnalysisJobSummary:
         normalized = normalize_job(job)
-        payload = normalized.model_dump(mode="json")
+        payload = record_payload(normalized)
         self.control_plane.upsert(payload)
         return self._persist_payload(payload) or normalized
 
-    def update(self, job_id: str, **updates: object) -> AnalysisJobSummary | None:
+    def update(self, job_id: str, **updates: object) -> AnalysisJobRecord | None:
         expected_status = updates.pop("_expected_canonical_status", None)
         expected_worker_run_id = updates.pop("_expected_worker_run_id", None)
 
@@ -700,7 +720,7 @@ class JobStore:
             )
         )
 
-    def get(self, job_id: str) -> AnalysisJobSummary | None:
+    def get(self, job_id: str) -> AnalysisJobRecord | None:
         try:
             payload = self.control_plane.get(job_id)
             if payload is None:
@@ -713,8 +733,8 @@ class JobStore:
             logger.warning("Unable to read analysis job %s from control plane: %s", job_id, exc)
             return None
 
-    def list(self) -> list[AnalysisJobSummary]:
-        jobs: list[AnalysisJobSummary] = []
+    def list(self) -> list[AnalysisJobRecord]:
+        jobs: list[AnalysisJobRecord] = []
         for payload in self.control_plane.list():
             try:
                 job = self._model(payload)
@@ -726,17 +746,21 @@ class JobStore:
             jobs.append(job)
         return jobs
 
+    def find_all_by_signature(self, input_signature: str, config_signature: str) -> list[AnalysisJobRecord]:
+        return [job for job in self.list()
+                if job.inputSignature == input_signature and job.configSignature == config_signature]
+
     def find_by_signature(self, input_signature: str, config_signature: str) -> AnalysisJobSummary | None:
-        for job in self.list():
-            if (
-                job.inputSignature == input_signature
-                and job.configSignature == config_signature
-                and job.canonicalStatus in {"queued", "running", "succeeded"}
-            ):
+        for job in self.find_all_by_signature(input_signature, config_signature):
+            if job.canonicalStatus in {"queued", "running", "succeeded"}:
                 return job
         return None
 
     def is_runnable(self, job: AnalysisJobSummary) -> bool:
+        if isinstance(job, AnalysisJobRecord) and (
+            job.invalidLineage or (job.recordingSourceSnapshot and not job.trustedArtifactLocation)
+        ):
+            return False
         if job.canonicalStatus != "queued":
             return False
         if job.analysisEngine == "modular_v1":
@@ -759,7 +783,7 @@ class JobStore:
             return self.is_runnable(job) and not job.cancelRequestedAt
 
         def mutator(payload: dict[str, object]) -> dict[str, object]:
-            return self._claim_payload(self._model(payload), worker_id).model_dump(mode="json")
+            return record_payload(self._claim_payload(self._model(payload), worker_id))
 
         return self._persist_payload(self.control_plane.mutate_next(selector, mutator))
 
@@ -768,7 +792,7 @@ class JobStore:
             job = self._model(payload)
             if not self.is_runnable(job) or job.cancelRequestedAt:
                 return None
-            return self._claim_payload(job, worker_id).model_dump(mode="json")
+            return record_payload(self._claim_payload(job, worker_id))
 
         return self._persist_payload(self.control_plane.mutate(job_id, mutator, expected_status="queued"))
 
@@ -777,7 +801,7 @@ class JobStore:
     ) -> AnalysisJobSummary:
         now = utc_now()
         if job.analysisEngine == "modular_v1":
-            payload = job.model_dump(mode="json")
+            payload = record_payload(job)
             payload.update(
                 canonicalStatus="running", status="processing", displayStatus="processing",
                 stage="modular", stages=[], reportId=None, startedAt=now, updatedAt=now,
@@ -789,7 +813,7 @@ class JobStore:
         mode = resolve_progress_mode(job.analysisKind, job.executionMode, job.segmentationRequired)
         claim_stage_id = "video-read" if mode == "single_view" else stage_ids(mode)[0]
         claim_label, claim_detail = stage_details_for(mode, claim_stage_id)
-        payload = job.model_dump(mode="json")
+        payload = record_payload(job)
         payload.update(
             {
                 "canonicalStatus": "running",
@@ -1385,7 +1409,10 @@ class AnalysisWorkerRuntime:
         heartbeat_failed: threading.Event,
     ) -> AnalysisJobSummary:
         """为一次执行包裹运行轨迹：不论成功/失败/取消，收尾都要落盘轨迹可用性。"""
-        sink = self._open_run_trace(job)
+        try:
+            sink = self._open_run_trace(job)
+        except LocationUnavailable as exc:
+            return self._notify_terminal(self.store.mark_failed(job, stages=job.stages, message=str(exc), error_code=exc.code))
         try:
             return self._execute_pipeline_body(job, heartbeat_failed, sink)
         finally:
@@ -1455,7 +1482,7 @@ class AnalysisWorkerRuntime:
                     )
                     result = self.resource_limiter.run_cpu(run_executor)
                     break
-                except WorkerLeaseLostError:
+                except (WorkerLeaseLostError, LocationUnavailable):
                     raise
                 except StageTimeoutError:
                     raise
@@ -1609,6 +1636,10 @@ class AnalysisWorkerRuntime:
                     message=public_message,
                     internal_message=internal_message,
                 )
+            )
+        except LocationUnavailable as exc:
+            return self._notify_terminal(
+                self.store.mark_failed(latest, stages=latest.stages, message=str(exc), error_code=exc.code)
             )
         except WorkerLeaseLostError as exc:
             logger.warning("Analysis job %s execution lease lost: %s", job.id, exc)
