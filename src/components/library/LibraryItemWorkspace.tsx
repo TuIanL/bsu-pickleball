@@ -1,3 +1,4 @@
+import { prerecordedSlots } from "../../types/prerecordedImport";
 import { capabilityName } from "../../services/analysisModeConfig";
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { ArrowLeft } from "lucide-react";
@@ -197,7 +198,7 @@ export function LibraryItemWorkspace({ kind, sourceId, view, analysisJobId, quer
     }), { replace: true });
   };
 
-  const title = item?.displayTitle ?? item?.title ?? (ref.kind === "upload" ? "上传视频" : ref.kind === "recording" ? "录制" : "双摄录制");
+  const title = item?.displayTitle ?? item?.title ?? (ref.kind === "upload" ? "上传视频" : ref.kind === "recording" ? "录制" : ref.kind === "prerecorded" ? "双机位导入" : "双摄录制");
 
   if (selection?.moduleJobId) return <p role="status" className="p-6">正在打开专项结果…</p>;
 
@@ -318,12 +319,12 @@ export function LibraryItemWorkspace({ kind, sourceId, view, analysisJobId, quer
             <div className="grid place-items-center py-24 text-sm text-[var(--capture-text-muted,#8f9d96)]">视频暂不可用</div>
           ) : item.ref.kind === "upload" ? (
             <SourceVideoContent videoId={item.ref.sourceId} seekToMs={Number(new URLSearchParams(querySearch).get("t")) || undefined} />
-          ) : item.ref.kind === "recording" || item.ref.kind === "sync_recording" ? (
+          ) : item.ref.kind === "prerecorded" ? (
+            <PrerecordedVideoPreviews item={item} seekToMs={Number(new URLSearchParams(querySearch).get("t")) || undefined} />
+          ) : (
             <Suspense fallback={<div className="grid place-items-center py-24 text-sm text-[var(--capture-text-muted,#8f9d96)]">正在加载视频回放…</div>}>
               <RecordingWorkspaceView sessionId={item.ref.sourceId} onNavigate={onNavigate} embedded />
             </Suspense>
-          ) : (
-            <div className="grid place-items-center py-24 text-sm text-[var(--capture-text-muted,#8f9d96)]">暂无可用视频回放</div>
           )
         )}
 
@@ -441,6 +442,8 @@ function OverviewView({ item, hasAnalysis, onNavigate, onRefresh, selectedJobId,
     }
   };
 
+  const importSource = item.importSource;
+
   return (
     <div className="grid gap-4 md:grid-cols-3">
       <div className="rounded-2xl border border-[var(--capture-border-default,#d9e3dd)] bg-[var(--capture-surface-card,#ffffff)] p-4">
@@ -551,7 +554,7 @@ function OverviewView({ item, hasAnalysis, onNavigate, onRefresh, selectedJobId,
       <div className="rounded-2xl border border-[var(--capture-border-default,#d9e3dd)] bg-[var(--capture-surface-card,#ffffff)] p-4">
         <p className="text-xs font-bold text-[var(--capture-text-muted,#8f9d96)]">比赛信息</p>
         <p className="mt-1 text-sm font-bold text-[var(--capture-text-primary,#182b24)]">
-          {item.ref.kind === "upload" ? "上传视频" : item.ref.kind === "recording" ? "录制素材" : "双摄录制"}
+          {item.ref.kind === "upload" ? "上传视频" : item.ref.kind === "recording" ? "录制素材" : item.ref.kind === "prerecorded" ? "双机位导入" : "双摄录制"}
           {item.matchFormat === "singles" ? " · 单打" : item.matchFormat === "doubles" ? " · 双打" : ""}
         </p>
         <p className="mt-2 text-xs text-[var(--capture-text-muted,#8f9d96)]">
@@ -559,6 +562,48 @@ function OverviewView({ item, hasAnalysis, onNavigate, onRefresh, selectedJobId,
           {item.startedAt ? ` · ${new Date(item.startedAt).toLocaleString("zh-CN", { hour12: false })}` : ""}
         </p>
       </div>
+      {importSource && (
+        <div className="rounded-2xl border border-[var(--capture-border-default,#d9e3dd)] bg-[var(--capture-surface-card,#ffffff)] p-4">
+          <h2 className="text-sm font-bold">导入来源</h2>
+          <p className="mt-2 text-xs text-[var(--capture-text-secondary,#64736c)]">
+            导入时间 {new Date(importSource.imported_at).toLocaleString("zh-CN", { hour12: false })}
+          </p>
+          <dl className="mt-3 space-y-3 text-sm">
+            {prerecordedSlots.map((slot) => {
+              const source = importSource.sources[slot];
+              return (
+                <div key={slot}>
+                  <dt className="font-bold">{importSource.camera_slots[slot].label}</dt>
+                  <dd className="break-all">{source.file_name}</dd>
+                  <dd className="break-all text-xs text-[var(--capture-text-secondary,#64736c)]">{source.original_path}</dd>
+                </div>
+              );
+            })}
+          </dl>
+        </div>
+      )}
+      {item.ref.kind === "prerecorded" && (
+        <div className="md:col-span-3">
+          {item.availabilityState === "unavailable"
+            ? <p className="text-sm text-[var(--capture-text-secondary,#64736c)]">视频暂不可用</p>
+            : <PrerecordedVideoPreviews item={item} />}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function PrerecordedVideoPreviews({ item, seekToMs }: { item: LibraryItemViewModel; seekToMs?: number }) {
+  const details = item.importSource;
+  if (!details) return null;
+  return (
+    <div className="grid gap-4 md:grid-cols-2">
+      {prerecordedSlots.map((slot) => (
+        <section key={slot} className="space-y-2">
+          <h2 className="text-sm font-bold">{details.camera_slots[slot].label}</h2>
+          <SourceVideoContent videoId={details.registered_video_ids[slot]} seekToMs={seekToMs} />
+        </section>
+      ))}
     </div>
   );
 }

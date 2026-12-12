@@ -1,7 +1,7 @@
 /**
  * Library 统一投影层（libraryAdapter）
  *
- * 把后端的三类资产对象（upload video / RecordingSession / SyncRecordingSession）
+ * 把后端的上传视频、单摄录制、同步录制和双机位导入
  * 投影为统一的 `LibraryItemViewModel`，作为用户层主对象（一场比赛/一个训练视频）。
  *
  * 设计原则（design.md D5/D6/D9）：
@@ -11,6 +11,8 @@
  * - Primary Analysis Selection：双摄 primary 永远取 multiview Parent，A/B 单摄不顶替
  */
 
+import type { LibraryItemKind } from "../app/navigationTypes";
+import type { ImportedDualSource } from "../types/prerecordedImport";
 import type {
   AnalysisJobSummary,
   RecordingSession,
@@ -23,6 +25,8 @@ import {
   listRecordings,
   listSyncRecordings,
   listAnalysisJobs,
+  getPrerecordedImport,
+  listPrerecordedImports,
   getSyncRecording,
   getRecording,
   getVideoStreamUrl,
@@ -31,12 +35,16 @@ import {
 import { isAnalysisJobForSyncRecording } from "./dualCameraAnalysisGrouping";
 
 // ── LibraryItemRef：稳定身份 ──
-export type LibraryItemKind = "upload" | "recording" | "sync_recording";
+export type { LibraryItemKind } from "../app/navigationTypes";
 
-export type LibraryItemRef =
-  | { kind: "upload"; sourceId: string }
-  | { kind: "recording"; sourceId: string }
-  | { kind: "sync_recording"; sourceId: string };
+export interface LibraryItemRef {
+  kind: LibraryItemKind;
+  sourceId: string;
+}
+
+export function isDualLibraryKind(kind: LibraryItemKind): boolean {
+  return kind === "sync_recording" || kind === "prerecorded";
+}
 
 // ── 三轴状态 ──
 export type LibraryMediaState = "recording" | "processing" | "ready" | "failed" | "canceled";
@@ -112,6 +120,7 @@ export interface LibraryItemViewModel {
   captureTakeId?: string;
   /** 源视频 id（单摄录制分析入口需要；upload 用 ref.sourceId） */
   videoId?: string;
+  importSource?: Pick<ImportedDualSource, "imported_at" | "sources" | "camera_slots" | "registered_video_ids">;
 }
 
 /** 素材历史分析任务的轻量视图（仅需渲染与删除/取消所需字段） */
@@ -314,12 +323,57 @@ function jobBelongsToVideo(job: AnalysisJobSummary, video: VideoMetadata): boole
   return Boolean(job.videoId && job.videoId === video.id);
 }
 
+function projectPrerecordedImport(source: ImportedDualSource, jobs: AnalysisJobSummary[]): LibraryItemViewModel {
+  const parents = newestFirst(jobs.filter((job) =>
+    job.metadata.capture_take_id === source.take_id
+    && job.analysisKind === "multiview"
+    && !isInternalChild(job)
+    && !job.parentJobId,
+  ));
+  const selection = selectLibraryAnalysisState(parents);
+  const { cam_1, cam_2 } = source.registered_video_ids;
+  return {
+    ...selection,
+    ref: { kind: "prerecorded", sourceId: source.take_id },
+    sourceType: "prerecorded",
+    title: source.display_title || source.title || semanticTitle({
+      startedAt: source.started_at,
+      matchFormat: source.match_format,
+      fallback: "双机位导入",
+    }),
+    displayTitle: source.display_title || undefined,
+    displayDate: source.display_date || undefined,
+    mediaState: "ready",
+    availabilityState: source.media_available === false ? "unavailable" : "available",
+    displayState: deriveDisplayState({ mediaState: "ready", analysisState: selection.analysisState }),
+    analysisHistoryCount: parents.length,
+    analysisJobs: toAnalysisJobViews(parents),
+    cameraSetup: "dual",
+    cameraCoverSources: { cam_1: getVideoStreamUrl(cam_1), cam_2: getVideoStreamUrl(cam_2) },
+    thumbnailUrl: getVideoPosterUrl(cam_1),
+    matchFormat: source.match_format,
+    startedAt: source.started_at,
+    durationSec: source.duration_sec,
+    venue: source.venue,
+    courtName: source.court_name,
+    fieldSessionId: source.field_session_id,
+    captureTakeId: source.take_id,
+    importSource: {
+      imported_at: source.imported_at,
+      sources: source.sources,
+      camera_slots: source.camera_slots,
+      registered_video_ids: source.registered_video_ids,
+    },
+  };
+}
+
 // ── 组装器 ──
 export interface BuildLibraryOptions {
   jobs?: AnalysisJobSummary[];
   videos?: VideoMetadata[];
   recordings?: RecordingSession[];
   syncRecordings?: SyncRecordingSession[];
+  prerecordedImports?: ImportedDualSource[];
 }
 
 /** 逐个容错拉取：单一来源失败（如：后端旧进程无 GET /api/videos）不拖垮整个 Library 构建。 */
@@ -335,14 +389,15 @@ async function safeList<T>(fetch: () => Promise<T[]>): Promise<T[]> {
 export async function buildLibraryItems(
   options: BuildLibraryOptions = {},
 ): Promise<LibraryItemViewModel[]> {
-  const [jobs, videos, recordings, syncRecordings] = await Promise.all([
+  const [jobs, videos, recordings, syncRecordings, imports] = await Promise.all([
     options.jobs ?? safeList(listAnalysisJobs),
     options.videos ?? safeList(listVideosCatalog),
     options.recordings ?? safeList(listRecordings),
     options.syncRecordings ?? safeList(listSyncRecordings),
+    options.prerecordedImports ?? safeList(listPrerecordedImports),
   ]);
 
-  const items: LibraryItemViewModel[] = [];
+  const items = imports.map((source) => projectPrerecordedImport(source, jobs));
 
   // 归属到双摄 session 的 job 集合
   const syncRecords = syncRecordings.filter((s) => s.status !== "recording");
@@ -495,6 +550,14 @@ export function libraryItemPath(ref: LibraryItemRef): string {
  */
 export async function resolveLibraryItemByRef(ref: LibraryItemRef): Promise<LibraryItemViewModel | null> {
   const jobs = await safeList(listAnalysisJobs);
+
+  if (ref.kind === "prerecorded") {
+    try {
+      return projectPrerecordedImport(await getPrerecordedImport(ref.sourceId), jobs);
+    } catch {
+      return null;
+    }
+  }
 
   if (ref.kind === "sync_recording") {
     const sync = await getSyncRecordingSafe(ref.sourceId);

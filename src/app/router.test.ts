@@ -1,3 +1,6 @@
+import { buildLibraryWorkspacePath } from "../services/libraryAnalysisVersion";
+import { resolveAnalysisFlowOrigin } from "./navigationContext";
+import type { NavigatePath } from "./navigationTypes";
 import { describe, expect, it } from "vitest";
 import { parsePath, parseLocation } from "./router";
 import type { RouteState } from "./navigationTypes";
@@ -269,5 +272,22 @@ describe("parseLocation", () => {
       name: "library-item",
       navigationSection: "library",
     });
+  });
+});
+
+it("解析比赛库导入页并生成、解析导入素材详情地址", () => {
+  const importPage: NavigatePath = "/library/import";
+  expect(parseLocation(importPage, "")).toEqual({
+    name: "library-import", path: importPage, shellMode: "standard", navigationSection: "library",
+  });
+
+  const path = buildLibraryWorkspacePath({ kind: "prerecorded", sourceId: "ct_import" }, { view: "video" });
+  expect(path).toBe("/library/prerecorded/ct_import?view=video");
+  const url = new URL(path, "http://localhost");
+  expect(parseLocation(url.pathname, url.search)).toMatchObject({
+    name: "library-item", kind: "prerecorded", sourceId: "ct_import", view: "video", shellMode: "standard", navigationSection: "library",
+  });
+  expect(resolveAnalysisFlowOrigin(path)).toEqual({
+    kind: "library", itemKind: "prerecorded", sourceId: "ct_import", returnPath: path,
   });
 });

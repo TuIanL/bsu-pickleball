@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Search, Upload } from "lucide-react";
+import { FileVideo, Search, Upload } from "lucide-react";
 import type { NavigateFn } from "../app/navigationTypes";
 import type { LibraryItemViewModel, LibraryItemKind, LibraryItemRef } from "../services/libraryAdapter";
 import { buildLibraryItems, resolveLibraryItemByRef } from "../services/libraryAdapter";
@@ -7,6 +7,10 @@ import { getAnalysisRuntimeSnapshot, subscribeAnalysisRuntime, unwatchAnalysisJo
 import {
   mergeSyncRecording,
   deleteRecording,
+  deletePrerecordedImport,
+  getAnalysisApiErrorDetail,
+  isAnalysisApiError,
+  updatePrerecordedImport,
   deleteSyncRecording,
   getVideoStreamUrl,
   updateVideo,
@@ -29,6 +33,7 @@ export function LibraryPage({ onNavigate }: LibraryPageProps) {
   const [status, setStatus] = useState<StatusFilter>("all");
   const [kind, setKind] = useState<LibraryItemKind | "all">("all");
   const [query, setQuery] = useState("");
+  const [deleteError, setDeleteError] = useState("");
   const [loading, setLoading] = useState(true);
 
   // 已 watch 的 active job ids（避免重复登记）
@@ -144,15 +149,30 @@ export function LibraryPage({ onNavigate }: LibraryPageProps) {
   // 删除：源视频/录制资产删除为显式独立动作（D5）
   const handleDelete = async (item: LibraryItemViewModel) => {
     const label = item.title || "此素材";
-    if (!window.confirm(`确定删除「${label}」吗？此操作不可撤销。`)) return;
+    const isImport = item.ref.kind === "prerecorded";
+    const message = isImport
+      ? "删除这条导入素材？只会删除系统里的副本和记录，原始视频文件不受影响。"
+      : `确定删除「${label}」吗？此操作不可撤销。`;
+    if (!window.confirm(message)) return;
+    setDeleteError("");
     try {
       if (item.ref.kind === "recording") {
         await deleteRecording(item.ref.sourceId);
       } else if (item.ref.kind === "sync_recording") {
         await deleteSyncRecording(item.ref.sourceId);
+      } else if (isImport) {
+        await deletePrerecordedImport(item.ref.sourceId);
       }
       // upload 的源视频删除在本次 catalog 迭代暂以「关联 job 删除」占位，避免误删源资产
     } catch (error) {
+      if (isImport) {
+        const hasReferences = isAnalysisApiError(error) && error.status === 409
+          && getAnalysisApiErrorDetail(error)?.code === "analysis_references";
+        setDeleteError(hasReferences
+          ? "这条素材已有分析结果，请先删除分析结果再删除素材"
+          : "删除导入素材失败，请稍后重试");
+        return;
+      }
       console.warn(`删除失败：${item.ref.sourceId}`, error);
     }
     const result = await buildLibraryItems();
@@ -166,6 +186,8 @@ export function LibraryPage({ onNavigate }: LibraryPageProps) {
       await updateVideo(item.ref.sourceId, { display_title: value });
     } else if (item.ref.kind === "recording") {
       await updateRecording(item.ref.sourceId, { display_title:  value });
+    } else if (item.ref.kind === "prerecorded") {
+      await updatePrerecordedImport(item.ref.sourceId, { display_title: value });
     } else {
       await updateSyncRecording(item.ref.sourceId, { display_title: value });
     }
@@ -178,6 +200,8 @@ export function LibraryPage({ onNavigate }: LibraryPageProps) {
       await updateVideo(item.ref.sourceId, { display_date: value });
     } else if (item.ref.kind === "recording") {
       await updateRecording(item.ref.sourceId, { display_date:  value });
+    } else if (item.ref.kind === "prerecorded") {
+      await updatePrerecordedImport(item.ref.sourceId, { display_date: value });
     } else {
       await updateSyncRecording(item.ref.sourceId, { display_date: value });
     }
@@ -234,7 +258,7 @@ export function LibraryPage({ onNavigate }: LibraryPageProps) {
             <h1 className="text-2xl font-black text-[var(--capture-text-primary,#182b24)]">比赛库</h1>
             <p className="mt-1 text-sm text-[var(--capture-text-secondary,#64736c)]">统一管理比赛、训练与采集视频及其分析结果</p>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <button
               className="inline-flex items-center gap-1.5 rounded-full border border-[var(--capture-border-default,#d9e3dd)] bg-[var(--capture-surface-card,#ffffff)] px-4 py-2 text-sm font-bold text-[var(--capture-text-primary,#182b24)] transition hover:bg-[var(--capture-surface-soft,#f7faf8)]"
               onClick={() => onNavigate("/upload")}
@@ -242,6 +266,14 @@ export function LibraryPage({ onNavigate }: LibraryPageProps) {
             >
               <Upload size={16} aria-hidden="true" />
               上传视频
+            </button>
+            <button
+              className="quiet-button inline-flex items-center gap-1.5 rounded-full px-4 py-2 text-sm font-bold"
+              onClick={() => onNavigate("/library/import")}
+              type="button"
+            >
+              <FileVideo size={16} aria-hidden="true" />
+              导入双机位视频
             </button>
             <button
               className="inline-flex items-center gap-1.5 rounded-full bg-[var(--capture-brand-strong,#197947)] px-4 py-2 text-sm font-bold text-white transition hover:bg-[var(--capture-brand-primary-hover,#14683d)]"
@@ -265,14 +297,14 @@ export function LibraryPage({ onNavigate }: LibraryPageProps) {
             />
           </div>
           <div className="flex items-center gap-1 rounded-lg border border-[var(--capture-border-default,#d9e3dd)] bg-[var(--capture-surface-soft,#f7faf8)] p-1">
-            {(["all", "upload", "recording", "sync_recording"] as const).map((k) => (
+            {(["all", "upload", "recording", "sync_recording", "prerecorded"] as const).map((k) => (
               <button
                 key={k}
                 className={`rounded-md px-3 py-1 text-xs font-bold transition ${kind === k ? "bg-[var(--ui-brand-soft)] text-[var(--capture-brand-primary,#23985b)]" : "text-[var(--capture-text-secondary,#64736c)] hover:bg-[var(--capture-border-default,#d9e3dd)]/40"}`}
                 onClick={() => setKind(k)}
                 type="button"
               >
-                {k === "all" ? "全部来源" : k === "upload" ? "上传" : k === "recording" ? "录制" : "双摄"}
+                {k === "all" ? "全部来源" : k === "upload" ? "上传" : k === "recording" ? "录制" : k === "prerecorded" ? "导入" : "双摄"}
               </button>
             ))}
           </div>
@@ -291,6 +323,8 @@ export function LibraryPage({ onNavigate }: LibraryPageProps) {
             </button>
           ))}
         </div>
+
+        {deleteError && <p className="mb-4 text-sm text-[var(--capture-status-failed,#b42318)]" role="alert">{deleteError}</p>}
 
         {/* 内容 */}
         {loading ? (

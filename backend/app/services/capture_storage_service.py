@@ -108,14 +108,21 @@ def validate_storage_root(
     *,
     min_free_space_bytes: int | None = None,
     settings: Settings | None = None,
+    read_only: bool = False,
 ) -> tuple[Path, Path]:
     settings = settings or get_settings()
     root, captures_root = normalize_storage_root(storage_root, settings)
-    _check_writable_directory(root)
-    _check_writable_directory(captures_root)
+    if read_only:
+        # 预检只能检查权限，实际创建目录时仍需处理写入失败。
+        for path in (root, captures_root) if captures_root.exists() else (root,):
+            if not path.is_dir() or not os.access(path, os.W_OK | os.X_OK):
+                raise CaptureStorageError(f"录制位置不可写：{path}")
+    else:
+        _check_writable_directory(root)
+        _check_writable_directory(captures_root)
     required = settings.capture_min_free_space_bytes if min_free_space_bytes is None else min_free_space_bytes
     try:
-        free = shutil.disk_usage(captures_root).free
+        free = shutil.disk_usage(captures_root if captures_root.exists() else root).free
     except OSError as exc:
         raise CaptureStorageError(f"无法读取录制位置剩余空间：{captures_root} ({exc})") from exc
     if free < required:
@@ -132,8 +139,11 @@ def create_capture_storage_plan(
     *,
     started_at: datetime | None = None,
     settings: Settings | None = None,
+    directory_marker: tuple[str, dict[str, Any]] | None = None,
 ) -> CaptureStoragePlan:
-    root, captures_root = validate_storage_root(storage_root, settings=settings)
+    root, captures_root = validate_storage_root(
+        storage_root, settings=settings, read_only=directory_marker is not None
+    )
     date_name = (started_at or datetime.now(UTC)).astimezone(UTC).strftime("%Y-%m-%d")
     take_dir = captures_root / date_name / capture_take_id
     if take_dir.exists() and any(take_dir.iterdir()):
@@ -146,6 +156,19 @@ def create_capture_storage_plan(
         "analysis": take_dir / "analysis",
     }
     try:
+        if directory_marker is not None:
+            # 导入目录必须独占。先立标记，后续创建子目录失败时也能按任务清理。
+            if take_dir.resolve() != take_dir:
+                raise CaptureStorageError(f"导入目录不可通过符号链接重定向：{take_dir}")
+            take_dir.parent.mkdir(parents=True, exist_ok=True)
+            take_dir.mkdir()
+            name, payload = directory_marker
+            try:
+                write_json_atomic(take_dir / name, payload)
+            except OSError:
+                (take_dir / f".{name}.tmp").unlink(missing_ok=True)
+                take_dir.rmdir()
+                raise
         for directory in directories.values():
             directory.mkdir(parents=True, exist_ok=True)
     except OSError as exc:

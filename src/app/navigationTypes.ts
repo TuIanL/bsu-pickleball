@@ -11,6 +11,8 @@ export type NavigationSection =
   | "settings"
   | "library";
 
+export type LibraryItemKind = "upload" | "recording" | "sync_recording" | "prerecorded";
+
 export type TaskListSource = "upload" | "recorded" | "sync_recording";
 
 export type TaskCameraSlot = "cam_1" | "cam_2";
@@ -30,7 +32,7 @@ export interface TaskListContext {
 export type AnalysisFlowOrigin =
   | {
       kind: "library";
-      itemKind: "upload" | "recording" | "sync_recording";
+      itemKind: LibraryItemKind;
       sourceId: string;
       /** 完整 `/library/...` 返回路径 */
       returnPath: string;
@@ -61,6 +63,7 @@ export type AppPath =
   | `/analysis/${string}/multiview`
   | `/analysis/${string}/reports/${ReportType}`
   | "/library"
+  | "/library/import"
   | `/library/${string}/${string}`
   | "/training"
   | "/hardware"
@@ -103,6 +106,7 @@ export type RouteState =
   | { name: "sync-calibration"; path: "/sync-calibration"; captureTakeId: string; returnPath?: NavigatePath; shellMode: "standard"; navigationSection: "analysis" }
   | { name: "showcase"; path: `/showcase/${string}`; runtimeId: string; shellMode: "landing"; navigationSection: null }
   | { name: "library"; path: "/library"; shellMode: "standard"; navigationSection: "library" }
-  | { name: "library-item"; path: `/library/${string}/${string}`; kind: "upload" | "recording" | "sync_recording"; sourceId: string; view: string; analysisJobId?: string; querySearch?: string; shellMode: "standard"; navigationSection: "library" };
+  | { name: "library-import"; path: "/library/import"; shellMode: "standard"; navigationSection: "library" }
+  | { name: "library-item"; path: `/library/${string}/${string}`; kind: LibraryItemKind; sourceId: string; view: string; analysisJobId?: string; querySearch?: string; shellMode: "standard"; navigationSection: "library" };
 
 export type NavigateFn = (path: NavigatePath, options?: NavigateOptions) => void;

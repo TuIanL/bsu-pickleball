@@ -445,6 +445,7 @@ export interface CaptureStopResult {
 
 /** 采集场次 */
 export interface FieldSession {
+  origin?: "capture" | "prerecorded_import";
   id: string;
   title: string;
   venue: string;

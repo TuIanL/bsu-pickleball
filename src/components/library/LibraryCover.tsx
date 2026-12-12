@@ -1,3 +1,4 @@
+import { isDualLibraryKind, type LibraryItemKind } from "../../services/libraryAdapter";
 import { CoverVideo } from "./CoverVideo";
 
 /**
@@ -7,7 +8,7 @@ import { CoverVideo } from "./CoverVideo";
  * 双摄某一路机位流缺失 → 该半幅中性占位。
  */
 
-export type CoverSourceType = "upload" | "recording" | "sync_recording";
+export type CoverSourceType = LibraryItemKind;
 
 interface CoverLayoutInput {
   sourceType: CoverSourceType;
@@ -22,7 +23,7 @@ export type CoverLayout =
 
 /** 纯函数：根据素材元数据推导封面布局（可单测）。 */
 export function coverLayout(item: CoverLayoutInput): CoverLayout {
-  const isDual = item.cameraSetup === "dual" || item.sourceType === "sync_recording";
+  const isDual = item.cameraSetup === "dual" || isDualLibraryKind(item.sourceType);
   const cam1 = item.cameraCoverSources?.cam_1;
   const cam2 = item.cameraCoverSources?.cam_2;
   if (isDual && (cam1 || cam2)) {

@@ -10,6 +10,8 @@ from typing import Literal
 from pydantic import BaseModel, Field, model_validator
 
 DisplayModeLiteral = Literal["standard", "showcase"]
+# 派生字段：只含预录导入素材的场次为 prerecorded_import（PB-034），其余为 capture。
+FieldSessionOriginLiteral = Literal["capture", "prerecorded_import"]
 
 
 class FieldSessionCreate(BaseModel):
@@ -66,6 +68,7 @@ class FieldSessionSummary(BaseModel):
     ended_at: datetime | None = None
     created_at: datetime
     updated_at: datetime
+    origin: FieldSessionOriginLiteral = "capture"
 
     model_config = {"from_attributes": True}
 
@@ -87,6 +90,7 @@ class FieldSessionDetail(BaseModel):
     ended_at: datetime | None = None
     created_at: datetime
     updated_at: datetime
+    origin: FieldSessionOriginLiteral = "capture"
 
     model_config = {"from_attributes": True}
 

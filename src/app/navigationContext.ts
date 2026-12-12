@@ -1,5 +1,6 @@
 import type {
   AnalysisFlowOrigin,
+  LibraryItemKind,
   NavigatePath,
   TaskCameraSlot,
   TaskListContext,
@@ -111,7 +112,7 @@ export function resolveAnalysisFlowOrigin(
   taskContext?: TaskListContext,
 ): AnalysisFlowOrigin {
   if (returnPath) {
-    const libraryMatch = returnPath.match(/^\/library\/(upload|recording|sync_recording)\/([^?]+)/);
+    const libraryMatch = returnPath.match(/^\/library\/(upload|recording|sync_recording|prerecorded)\/([^?]+)/);
     if (libraryMatch) {
       const [, itemKind, rawSourceId] = libraryMatch;
       let sourceId = rawSourceId;
@@ -122,7 +123,7 @@ export function resolveAnalysisFlowOrigin(
       }
       return {
         kind: "library",
-        itemKind: itemKind as "upload" | "recording" | "sync_recording",
+        itemKind: itemKind as LibraryItemKind,
         sourceId,
         returnPath,
       };
@@ -171,7 +172,7 @@ export function buildSyncCalibrationPath(takeId: string, outerUrl: string): Navi
 // ── job → Library ref 解析（capture origin 完成后的结果定位） ─────────────────
 
 export interface LibraryRefLike {
-  kind: "upload" | "recording" | "sync_recording";
+  kind: LibraryItemKind;
   sourceId: string;
 }
 
