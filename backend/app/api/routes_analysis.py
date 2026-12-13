@@ -40,7 +40,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request
 # 不同的响应类型：
 # - FileResponse：返回一个文件（如视频/图片）
 # - JSONResponse：返回 JSON 数据
-from fastapi.responses import FileResponse, JSONResponse as BaseJSONResponse, StreamingResponse
+from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from sqlalchemy.orm import Session
 
 from app.database import get_db
@@ -51,7 +51,10 @@ from app.schemas.analysis import (
     AnalysisDeleteResult,  # 单个删除的结果
     AnalysisJobCreate,  # 创建任务的请求
 )
-from app.api.analysis_projection import AnalysisRoute, PublicJob, PublicReport, PublicResult, public_job, public_json
+from app.api.analysis_projection import (
+    AnalysisRoute, PublicJob, PublicReport, PublicResult, artifact_needs_projection,
+    public_artifact, public_job, public_json,
+)
 
 # 模拟分析服务：封装任务的增删查、取消、读取结果/报告等逻辑
 from app.services.mock_analysis import (
@@ -74,25 +77,42 @@ from app.services.analysis_run_trace import read_job_logs, read_job_run_trace, r
 from app.services.storage_service import StorageService
 from app.services.formal_segmentation_service import get_bound_formal_artifact
 
-class JSONResponse(BaseJSONResponse):
-    """覆盖显式跳过 FastAPI 响应模型的诊断与结果分支。"""
+class DiagnosticJSONResponse(JSONResponse):
+    """仅用于日志、运行轨迹及异常响应，防止回显序列化的内部记录。"""
 
     def render(self, content: Any) -> bytes:
-        return super().render(public_json(content))
+        return super().render(public_json(content, diagnostic=True))
 
 
-def _public_json_file(path: Path):
-    # 只检查播放分片，不读取完整证据文件。未改动时保留文件响应及 Range 支持。
-    data = json.loads(path.read_bytes())
-    clean = public_json(data)
-    return FileResponse(path, media_type="application/json") if clean == data else BaseJSONResponse(clean)
+def _public_json_file(path: Path, *, overlay_job=None):
+    raw = path.read_bytes()
+    # 老双摄 v1 仍需尝试补齐展示视角。转义的版本号也会触发预检。
+    if not artifact_needs_projection(raw) and (
+        overlay_job is None or b"multiview-fused-player-overlay.v1" not in raw
+    ):
+        return FileResponse(path, media_type="application/json")
+    data = json.loads(raw)
+    if (overlay_job is not None and isinstance(data, dict)
+            and data.get("schema_version") == "multiview-fused-player-overlay.v1"):
+        try:
+            repaired = repair_persisted_multiview_overlay(overlay_job, storage=_STORAGE)
+        except (OSError, ValueError, TypeError):
+            repaired = None  # 历史证据不完整时仍返回原始 v1。
+        if repaired is not None:
+            return JSONResponse(public_artifact(_json_compatible(repaired)))
+    return JSONResponse(public_artifact(_json_compatible(data)))
 
 
 def _public_detections(path: Path):
-    with path.open(encoding="utf-8") as handle:
+    with path.open("rb") as handle:
         for line in handle:
-            if line.strip():
-                yield json.dumps(public_json(json.loads(line)), separators=(",", ":")) + "\n"
+            if not line.strip():
+                continue
+            if artifact_needs_projection(line):
+                data = public_artifact(_json_compatible(json.loads(line)))
+                yield json.dumps(data, separators=(",", ":")).encode() + b"\n"
+            else:
+                yield line
 
 
 # 定义路由表，前缀 /api/analysis
@@ -137,11 +157,11 @@ def read_formal_segmentation_artifact(job_id: str):
         raise HTTPException(status_code=404, detail="Formal segmentation artifact unavailable")
     if artifact.get("run_id") != job.segmentationRunId:
         raise HTTPException(status_code=404, detail="Formal segmentation artifact is not bound to this job")
-    return public_json(artifact)
+    return public_artifact(artifact)
 
 
 def _multiview_error(status_code: int, code: str, message: str, job_id: str) -> JSONResponse:
-    return JSONResponse(status_code=status_code, content=structured_error(code, message, job_id=job_id))
+    return DiagnosticJSONResponse(status_code=status_code, content=structured_error(code, message, job_id=job_id))
 
 
 def _json_compatible(value):
@@ -230,7 +250,7 @@ def create_analysis_job_route(payload: AnalysisJobCreate, db: Session = Depends(
     try:
         return public_job(create_analysis_job(payload, db=db), db)
     except MultiviewPreflightError as exc:
-        return JSONResponse(
+        return DiagnosticJSONResponse(
             status_code=400,
             content={
                 "code": "multiview_preflight_failed",
@@ -251,11 +271,11 @@ def create_analysis_job_route(payload: AnalysisJobCreate, db: Session = Depends(
             }
             message = str(exc) if exc.code in statuses else "模块请求无法执行，请检查参数或准备状态"
             status = 409 if exc.code == "plan_preview_stale" else statuses.get(exc.code, 400)
-            return JSONResponse(status_code=status, content=redact_public_strings({
+            return DiagnosticJSONResponse(status_code=status, content=redact_public_strings({
                 "code": exc.code, "message": message, "details": None if exc.code in statuses else exc.details,
             }))
         # 双摄 preflight 不通过：返回结构化失败原因（不静默退化）
-        raise HTTPException(status_code=400, detail=public_json(str(exc))) from exc
+        raise HTTPException(status_code=400, detail=public_json(str(exc), diagnostic=True)) from exc
 
 
 @router.get("/jobs", response_model=list[PublicJob])
@@ -324,7 +344,7 @@ def cancel_analysis_job_route(job_id: str) -> PublicJob:
         job = cancel_analysis_job(job_id)
     except ValueError as exc:
         # 内部 Source Job 不能被用户直接取消
-        raise HTTPException(status_code=403, detail=public_json(str(exc))) from exc
+        raise HTTPException(status_code=403, detail=public_json(str(exc), diagnostic=True)) from exc
 
     if job is None:
         raise HTTPException(status_code=404, detail="Analysis job not found")
@@ -393,7 +413,7 @@ def read_analysis_run_trace(job_id: str) -> JSONResponse:
     """
     job = get_mock_job(job_id)
     if job is None:
-        return JSONResponse(
+        return DiagnosticJSONResponse(
             status_code=404,
             content={"code": "not_found", "message": "Analysis job not found.", "job_id": job_id},
         )
@@ -401,7 +421,7 @@ def read_analysis_run_trace(job_id: str) -> JSONResponse:
     trace_path = _STORAGE.resolve_run_trace_path(job_id)
     legacy_job = job.retryHistory == [] and job.failureEvidence is None and job.runTrace is None
     payload = read_job_run_trace(trace_path, legacy_job=legacy_job)
-    return JSONResponse(
+    return DiagnosticJSONResponse(
         {
             "job_id": job_id,
             "availability": payload["availability"],
@@ -426,12 +446,12 @@ def read_analysis_job_logs(
     """
     job = get_mock_job(job_id)
     if job is None:
-        return JSONResponse(
+        return DiagnosticJSONResponse(
             status_code=404,
             content={"code": "not_found", "message": "Analysis job not found.", "job_id": job_id},
         )
     if not _job_logs_enabled():
-        return JSONResponse(
+        return DiagnosticJSONResponse(
             status_code=403,
             content={
                 "code": "job_logs_disabled",
@@ -448,7 +468,7 @@ def read_analysis_job_logs(
         window_end=job.finishedAt or job.updatedAt,
         max_lines=tail,
     )
-    return JSONResponse({"job_id": job_id, **payload})
+    return DiagnosticJSONResponse({"job_id": job_id, **payload})
 
 
 @router.get("/jobs/{job_id}/multiview/observability", response_model=None)
@@ -461,7 +481,7 @@ def read_multiview_observability(job_id: str) -> JSONResponse:
         return _multiview_error(404, "not_applicable", "This analysis job is not multiview.", job_id)
     result = get_pipeline_result(job_id)
     try:
-        return JSONResponse(_MULTIVIEW_OBSERVABILITY.project(job, result))
+        return JSONResponse(public_artifact(_MULTIVIEW_OBSERVABILITY.project(job, result)))
     except Exception as exc:  # noqa: BLE001 - keep a stable API error DTO
         return _multiview_error(500, "projection_unavailable", str(exc), job_id)
 
@@ -501,7 +521,7 @@ def read_multiview_recovery_events(
         from_ms=from_ms,
         to_ms=to_ms,
     )
-    return JSONResponse(page)
+    return JSONResponse(public_artifact(page))
 
 
 @router.get("/jobs/{job_id}/multiview/debug-video", response_model=None)
@@ -545,7 +565,7 @@ def read_player_display_diagnostics(
     if not payload_path.exists():
         # fix-multiview-player-identity D1/T1.3：产物缺失是业务状态而非资源错误，
         # 返回结构化 unavailable（HTTP 200），前端显示"诊断暂不可用"而非 404 报错。
-        return JSONResponse(
+        return DiagnosticJSONResponse(
             status_code=200,
             content=structured_error(
                 "unavailable",
@@ -597,7 +617,7 @@ def read_player_display_diagnostics(
         if lo <= event_ms <= hi:
             event_rows.append(event)
     event_rows.sort(key=lambda event: (float(event.get("timestamp_ms") or 0.0), str(event.get("view_id") or "")))
-    return JSONResponse(
+    return JSONResponse(public_artifact(
         {
             "job_id": job_id,
             "player_id": player_id,
@@ -608,7 +628,7 @@ def read_player_display_diagnostics(
             "rows": filtered,
             "events": event_rows,
         }
-    )
+    ))
 
 
 # 允许的 artifact（分析产物）名称白名单。
@@ -661,7 +681,7 @@ def read_analysis_artifact(
     chunk: int | None = None,
     view_id: str | None = None,
     generation: str | None = None,
-) -> JSONResponse | FileResponse | PlainTextResponse:
+) -> JSONResponse | FileResponse | StreamingResponse:
     """
     读取浏览器可消费的分析 overlay 产物
 
@@ -768,27 +788,13 @@ def read_analysis_artifact(
             if generation is not None and generation != manifest["source_signature"]:
                 raise HTTPException(status_code=409, detail="Overlay playback generation changed; reload analysis")
             if chunk is None:
-                return JSONResponse(metadata)
+                return JSONResponse(public_artifact(metadata))
             if view_id not in manifest["chunks"]:
                 raise HTTPException(status_code=404, detail="Overlay playback view not found")
             part = playback_chunk_path(path, manifest, view_id=view_id, chunk=chunk)
             return _public_json_file(part) if part is not None else JSONResponse({"frames": []})
         if chunk is not None:
             raise HTTPException(status_code=409, detail="Overlay playback index unavailable; reload analysis")
-
-    # 旧版 joint overlay 只有 reference view 的 v1 frames。已有 joint run
-    # 会持久化 F0/F1 + 标定几何，因此可在读取时安全升级为包含所有展示视角的 v2，
-    # 不重新运行 detector，也不改动轨迹、身份或指标产物。
-    if artifact_name == "fused-player-overlay" and path.exists() and job.analysisKind == "multiview":
-        try:
-            current_payload = _STORAGE.read_json(path)
-            if isinstance(current_payload, dict) and current_payload.get("schema_version") == "multiview-fused-player-overlay.v1":
-                repaired = repair_persisted_multiview_overlay(job, storage=_STORAGE)
-                if repaired is not None:
-                    return JSONResponse(repaired)
-        except (OSError, ValueError, TypeError):
-            # 修复是兼容性增强；若历史证据不完整，仍返回原始 v1 artifact。
-            pass
 
     # 文件不存在就报错
     if not path.exists():
@@ -812,7 +818,12 @@ def read_analysis_artifact(
         return FileResponse(path, media_type="video/mp4")
     # 2) 检测记录是 JSONL（每行一个 JSON 对象）→ 以纯文本返回，方便逐行读取
     if artifact_name == "detections":
-        return StreamingResponse(_public_detections(path), media_type="application/x-ndjson")
+        # 按整行组块，转义或键名不会被块边界截断。正常文件也支持 Range。
+        with path.open("rb") as handle:
+            while lines := handle.readlines(1024 * 1024):
+                if artifact_needs_projection(b"".join(lines)):
+                    return StreamingResponse(_public_detections(path), media_type="application/x-ndjson")
+        return FileResponse(path, media_type="application/x-ndjson")
     # 3) 其余都是 JSON 文件 → 读取后以 JSON 形式返回
     if artifact_name == "reconstructed-ball-trajectory":
         from app.services.ball_playback_artifact import playback_path
@@ -820,8 +831,12 @@ def read_analysis_artifact(
         compact_path = playback_path(path)
         if compact_path.is_file() and compact_path.stat().st_mtime_ns >= path.stat().st_mtime_ns:
             return _public_json_file(compact_path)
+    else:
+        overlay = artifact_name == "fused-player-overlay" and job.analysisKind == "multiview"
+        return _public_json_file(path, overlay_job=job if overlay else None)
+    # 无紧凑文件时，原始证据仍需裁剪 diagnostics。
     payload = _STORAGE.read_json(path)
-    if artifact_name == "reconstructed-ball-trajectory" and isinstance(payload, dict):
+    if isinstance(payload, dict):
         # The immutable artifact retains per-tick forensic diagnostics (hundreds
         # of MB for a full match). Playback needs the complete paths/events, not
         # candidate filtering histories duplicated in diagnostics.
@@ -829,7 +844,7 @@ def read_analysis_artifact(
             key: value for key, value in (payload.get("diagnostics") or {}).items()
             if key in {"counters", "failure_reason", "pipeline", "quality_gate_version", "overall_status"}
         }}
-    return JSONResponse(_json_compatible(payload))
+    return JSONResponse(public_artifact(_json_compatible(payload)))
 
 
 @router.get("/jobs/{job_id}/artifacts/position-visualization-images/{kind}/{file_name}", response_model=None)
@@ -853,7 +868,7 @@ def read_position_visualization_image(
 
 
 @router.get("/jobs/{job_id}/visualization-data", response_model=None)
-def read_structured_visualization_data(job_id: str) -> JSONResponse:
+def read_structured_visualization_data(job_id: str) -> JSONResponse | FileResponse:
     """返回结构化可视化数据，供前端 SVG 渲染。
 
     旧 job / job 未完成时返回 404，前端据此降级到 PNG。
@@ -864,4 +879,4 @@ def read_structured_visualization_data(job_id: str) -> JSONResponse:
     path = _STORAGE.structured_visualization_data_path(job_id)
     if not path.exists():
         raise HTTPException(status_code=404, detail="Structured visualization data not available")
-    return JSONResponse(_STORAGE.read_json(path))
+    return _public_json_file(path)

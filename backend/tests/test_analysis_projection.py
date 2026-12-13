@@ -296,3 +296,104 @@ def test_cli_without_video_has_no_asset(web):
     result = checked(client.get(URL + "/" + job.id))
     assert result["sourceStatus"] == "upload"
     assert result["sourceAssetRef"] is result["recordingSessionId"] is None
+
+
+def test_artifact_provenance_and_range(web):
+    from app.services.ball_playback_artifact import playback_path
+    from app.services.overlay_playback import publish_overlay_playback
+
+    client, jobs, _ = web
+    key = submit(client, "upload-a")["id"]
+    storage = jobs.storage
+    url = f"{URL}/{key}/artifacts/"
+    samples = [{"provenance": kind} for kind in ("detected", "interpolated", "predicted")]
+    ball = {"segments": [{"samples": samples}]}
+    source = storage.reconstructed_ball_trajectory_json_path(key)
+    storage.write_json(source, {**ball, "diagnostics": {"candidate_filtering": [1]}})
+    assert client.get(url + "reconstructed-ball-trajectory").json() == {**ball, "diagnostics": {}}
+    storage.write_json(playback_path(source), ball)
+    frame = {"timestamp_seconds": 1, "players": [{"provenance": "offline_refinement"}]}
+    overlay = {"job_id": key, "frames": [frame], "views": {"cam_1": {"frames": [frame]}}}
+    evidence = {"provenance": {"declaredBy": "algorithm", "viewBindings": ["cam_1"]},
+                "reason": "missing_view_bindings", "detail": "session_dir unavailable"}
+    for name, path, payload in (
+        ("reconstructed-ball-trajectory", playback_path(source), ball),
+        ("fused-player-overlay", storage.fused_player_overlay_json_path(key), overlay),
+        ("shot-rally-events", storage.shot_rally_events_json_path(key), {"shots": [evidence], "rallies": [evidence]}),
+        ("kitchen-arrival", storage.kitchen_arrival_json_path(key), {"arrivals": [evidence]}),
+        ("metric-snapshot", storage.metric_snapshot_json_path(key), {"metrics": [evidence]}),
+        ("normalized-metrics", storage.normalized_metrics_json_path(key), {"metrics": [evidence]}),
+        ("performance-insights", storage.performance_insights_json_path(key), {"insights": [evidence]}),
+    ):
+        storage.write_json(path, payload)
+        raw = path.read_bytes()
+        response = client.get(url + name)
+        assert response.content == raw and response.json() == payload
+        part = client.get(url + name, headers={"Range": "bytes=0-9"})
+        assert part.status_code == 206 and part.content == raw[:10]
+        storage.write_json(path, {**payload, "internal_message": "hidden", "location": "/secret/file"})
+        assert client.get(url + name).json() == {**payload, "location": "<path>"}
+    path = storage.fused_player_overlay_json_path(key)
+    storage.write_json(path, overlay)
+    publish_overlay_playback(path, overlay, artifact_name="fused-player-overlay")
+    shard = client.get(url + "fused-player-overlay?chunk=0&view_id=cam_1")
+    assert shard.json()["frames"] == [frame]
+
+
+def test_artifact_preflight_never_bypasses_redaction(web):
+    client, jobs, _ = web
+    key = submit(client, "upload-a")["id"]
+    url = f"{URL}/{key}/artifacts/"
+    path = jobs.storage.metric_snapshot_json_path(key)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    lines = [b'{"provenance": "predicted", "reason": "missing_view_bindings"}']
+    for value in ("/secret/a b", "file:///secret/a", "FILE://host/secret", "D:/secret",
+                  r"C:\secret", r"\\host\share\secret", "//host/share/secret"):
+        lines.append(json.dumps({"source": value}).encode())
+    lines.extend([br'{"source":"\/secret\/a"}', br'{"source":"\u002fsecret"}',
+                  br'{"m\u0065dia_path":"secret"}', br'{"\u002fsecret":"x"}'])
+    for field in ("media_path", "sidecarPath", "timing_path", "session_dir", "storage_root",
+                  "root_path", "internal_message", "MEDIA__PATH"):
+        lines.append(json.dumps({field: "secret"}).encode())
+    for line in lines[1:]:
+        path.write_bytes(line)
+        response = client.get(url + "metric-snapshot", headers={"Range": "bytes=0-"})
+        assert response.status_code == 200 and b"secret" not in response.content, line
+        assert response.json() in ({}, {"source": "<path>"}, {"<path>": "x"})
+    path = jobs.storage.detections_jsonl_path(key)
+    path.write_bytes(lines[0])
+    partial = client.get(url + "detections", headers={"Range": "bytes=0-9"})
+    assert partial.status_code == 206 and partial.content == lines[0][:10]
+    path.write_bytes(b"\n".join(lines))
+    detections = client.get(url + "detections")
+    assert detections.status_code == 200 and b"secret" not in detections.content
+    assert detections.content.splitlines()[0] == lines[0]
+    assert len(detections.content.splitlines()) == len(lines)
+
+
+def test_result_envelope_redacts_nested_paths(web):
+    client, jobs, _ = web
+    job = submit(client, "upload-a")
+    key = job["id"]
+    jobs.update(key, status="completed", canonicalStatus="succeeded")
+    jobs.storage.write_json(jobs.storage.output_json_path(key), dict(
+        job_id=key, status="completed", generated_at=job["createdAt"], stages=[], message="file:///secret/result",
+        metrics=dict(distances=[], speeds=[], kitchen_dwell=[], doubles_spacing=[], heatmap=dict(rows=1, cols=1, cells=[])),
+        artifacts=dict(result_json_path="/secret/result"),
+        analysis_window=dict(media_path="secret", internal_message="secret", sidecar_path="secret",
+                             nested=[r"\\host\share\secret", "C:/secret", "/secret/result"],
+                             recordingSourceSnapshot={"provenance": "secret"}, trustedArtifactLocation={}),
+    ))
+    result = checked(client.get(f"{URL}/{key}/result"))
+    assert result["analysis_window"] == {"nested": ["<path>"] * 3}
+    assert "secret" not in json.dumps(result)
+
+
+def test_spaced_slash_in_text_is_not_a_path():
+    from app.api.analysis_projection import public_artifact, public_json
+
+    # 双摄任务的阶段说明与产物说明里，“ / ”是正文分隔符，不是路径。
+    for text in ("双视频 / 双标定 / 同步信息检查通过", "overlay context（view geometry / F1 evidence）"):
+        assert public_json({"detail": text}) == {"detail": text}
+        assert public_artifact({"detail": text}) == {"detail": text}
+    assert public_artifact({"detail": "a / b /secret/x y"}) == {"detail": "a / b <path>"}

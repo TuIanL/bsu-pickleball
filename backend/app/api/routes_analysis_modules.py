@@ -4,7 +4,7 @@ from __future__ import annotations
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.orm import Session
 from app.database import get_db
-from app.api.analysis_projection import AnalysisRoute, PublicJob, PublicManifest, public_job, public_json
+from app.api.analysis_projection import AnalysisRoute, PublicJob, PublicManifest, public_artifact, public_job, public_json
 from pydantic import BaseModel, Field
 
 from app.analysis_runtime.contracts import AnalysisRequest
@@ -21,7 +21,7 @@ def jobs():
     return mock_analysis._JOB_STORE
 
 
-def public(value):
+def public(value, *, artifact=False, diagnostic=False):
     # 公共入口不包含内部异常原文/栈，即使其中没有文件路径。
     def scrub(item):
         if isinstance(item, list):
@@ -29,11 +29,12 @@ def public(value):
         if isinstance(item, dict):
             return {k: scrub(v) for k, v in item.items() if k not in {"internal_message", "diagnostics", "internalErrorMessage", "media_path", "timing_path", "sidecar_path"}}
         return item
-    return public_json(scrub(value))
+    clean = scrub(value)
+    return public_artifact(clean) if artifact else public_json(clean, diagnostic=diagnostic)
 
 
 def runtime_error(exc):
-    return HTTPException(status_code=400, detail={"code": exc.code, "message": "模块请求无法执行，请检查参数或准备状态", "details": public(exc.details)})
+    return HTTPException(status_code=400, detail={"code": exc.code, "message": "模块请求无法执行，请检查参数或准备状态", "details": public(exc.details, diagnostic=True)})
 
 
 class SourcePreparation(BaseModel):
@@ -124,5 +125,5 @@ def read_artifact(artifact_id: str, content: bool = Query(default=False)):
     if content:
         if availability != "available":
             raise HTTPException(409, detail={"code": availability, "message": "Artifact unavailable"})
-        return public(artifacts.payload(manifest.ref))
+        return public(artifacts.payload(manifest.ref), artifact=True)
     return public({"manifest": manifest.model_dump(mode="json"), "availability": availability})

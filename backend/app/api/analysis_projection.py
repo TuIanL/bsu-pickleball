@@ -168,35 +168,70 @@ PublicManifest = create_model(
 )
 
 
-# 动态诊断、日志和算法结果中的扩展字典也不能夹带内部字段。
-_PRIVATE = {
-    "analysisjobrecord", "recordingsourcesnapshot", "trustedartifactlocation", "invalidlineage",
-    "trustedsource", "declaredby", "provenance", "sessiondir", "storageid", "relativekey",
-    "rootdigest", "volumeid", "sourcefingerprint", "internalmessage", "mediapath", "timingpath",
-    "storageroot", "rootpath", "viewbindings", "sidecarpath", "jointviewinputs", "multiviewviews",
+# 任务 DTO 的动态扩展字段也不能夹带内部记录。产物只排除明确的内部记录
+# 容器和路径字段，不把算法自己的 provenance、viewBindings 等当成来源快照。
+_ARTIFACT_PRIVATE = {
+    "analysisjobrecord", "recordingsourcesnapshot", "trustedartifactlocation", "trustedsource",
+    "sessiondir", "internalmessage", "mediapath", "timingpath", "storageroot", "rootpath", "sidecarpath",
 }
+_PRIVATE = _ARTIFACT_PRIVATE | {
+    "invalidlineage", "declaredby", "provenance", "storageid", "relativekey",
+    "rootdigest", "volumeid", "sourcefingerprint", "viewbindings", "jointviewinputs", "multiviewviews",
+}
+# 路径可以含空格，所以匹配到行尾；但斜杠后紧跟空白是正文里的分隔符
+# （如阶段说明“双视频 / 双标定 / 同步信息检查通过”），不能当成路径吞掉后半句。
 _PATH = re.compile(
-    r"""(?<![\w/])/(?!api/|assets/|static/|/)[^\s"'<>]+|(?<!\w)[a-zA-Z]:/[^"'<>\r\n]*|\\\\[^"'<>\r\n]+"""
+    r"""(?i:file://)[^"'<>\r\n]*|(?<![\w/])/(?!api/|assets/|static/|/|\s)[^"'<>\r\n]+"""
+    r"""|(?<!\w)[a-zA-Z]:[\\/][^"'<>\r\n]*|(?:\\\\|(?<![:/])//)[^"'<>\r\n]+"""
 )
-# 日志、异常可能直接包含序列化的内部记录，整条隐藏。
+# 整条隐藏仅用于日志、运行轨迹和异常等可能含序列化内部记录的文本出口。
 _INTERNAL_TEXT = re.compile(
     r"analysis_?job_?record|recording_?source_?snapshot|trusted_?artifact_?location|"
     r"source_?fingerprint|declared_?by|root_?digest|volume_?id|session_?dir|verified_internal|"
     r"storage_?id|relative_?key|view_?bindings|file://", re.I
 )
+_DIAGNOSTIC_KEYS = {"log", "logs", "traceback", "exception", "errormessage", "internalerrormessage"}
+
+# 匹配所有斜杠和转义（包括 JSON 的 \/、Unicode 转义），NUL 覆盖 UTF-16/32。
+# 与慢路径共用键集合，允许大小写和任意下划线；历史非有限数仍需转换为 null。
+_LOWER = bytes(range(256)).lower()
+_ARTIFACT_KEY = re.compile(
+    rb'"(?:' + b"|".join(key.encode() for key in sorted(_ARTIFACT_PRIVATE | _DIAGNOSTIC_KEYS)) + rb')"\s*:'
+)
 
 
-def public_json(value):
+def artifact_needs_projection(raw: bytes) -> bool:
+    # 单字节成员检测走原生扫描，避免在每个引号处执行忽略大小写的复杂分支。
+    if any(marker in raw for marker in (b"/", b"\\", b"\x00", b"NaN", b"Infinity")):
+        return True
+    return _ARTIFACT_KEY.search(raw.translate(_LOWER, b"_")) is not None
+
+
+def _project(value, private, diagnostic):
     if isinstance(value, str):
-        if _INTERNAL_TEXT.search(value):
+        if diagnostic and _INTERNAL_TEXT.search(value):
             return "<redacted>"
         return _PATH.sub("<path>", redact_host_paths(value))
     if isinstance(value, (list, tuple)):
-        return [public_json(item) for item in value]
+        return [_project(item, private, diagnostic) for item in value]
     if isinstance(value, dict):
-        return {public_json(key): public_json(item) for key, item in value.items()
-                if str(key).replace("_", "").lower() not in _PRIVATE}
+        result = {}
+        for key, item in value.items():
+            name = str(key).replace("_", "").lower()
+            if name not in private:
+                result[_project(key, private, diagnostic)] = _project(
+                    item, private, diagnostic or name in _DIAGNOSTIC_KEYS
+                )
+        return result
     return value
+
+
+def public_json(value, *, diagnostic=False):
+    return _project(value, _PRIVATE, diagnostic)
+
+
+def public_artifact(value):
+    return _project(value, _ARTIFACT_PRIVATE, False)
 
 
 class AnalysisRoute(APIRoute):
@@ -210,7 +245,7 @@ class AnalysisRoute(APIRoute):
                 return await handle(request)
             except RequestValidationError as exc:
                 errors = [{k: error[k] for k in ("loc", "msg", "type")} for error in exc.errors()]
-                raise HTTPException(422, detail=public_json(errors)) from exc
+                raise HTTPException(422, detail=public_json(errors, diagnostic=True)) from exc
 
         return validated
 
