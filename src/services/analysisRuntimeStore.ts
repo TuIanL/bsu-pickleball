@@ -10,10 +10,12 @@
  */
 
 import type { AnalysisJobSummary } from "../types/report";
+import { resolveLibraryRefFromAnalysisJob } from "../app/navigationContext";
 import { getAnalysisJob } from "./analysisClient";
 
 export interface AnalysisRuntimeSnapshot {
   jobId: string;
+  sourceAssetRef?: AnalysisJobSummary["sourceAssetRef"];
   status: AnalysisJobSummary["status"];
   progress: number;
   /** 当前阶段文案（active/failed stage 优先，否则 job.stage） */
@@ -54,6 +56,7 @@ function toSnapshot(job: AnalysisJobSummary): AnalysisRuntimeSnapshot {
     job.stages.find((s) => s.status === "active") ?? job.stages.find((s) => s.status === "failed");
   return {
     jobId: job.id,
+    sourceAssetRef: resolveLibraryRefFromAnalysisJob(job),
     status: job.status,
     progress: job.progress,
     stage: currentStage?.label ?? job.stage,

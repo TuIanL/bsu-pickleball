@@ -68,30 +68,13 @@ export function taskContextFromLocation(): TaskListContext {
   return parseTaskListContext(window.location.search);
 }
 
-interface TaskContextJobLike {
-  analysisKind?: string;
-  recordingSessionId?: string;
-  metadata?: {
-    recording_session_id?: string;
-  };
-}
+type TaskContextJobLike = LibraryRefJobLike;
 
 export function taskContextForJob(job?: TaskContextJobLike | null): TaskListContext {
-  const locationContext = taskContextFromLocation();
-  const params = typeof window === "undefined" ? null : new URLSearchParams(window.location.search);
-  const hasExplicitContext = Boolean(
-    params?.has("source") || params?.has("taskSource") || params?.has("session") || params?.has("taskSession"),
-  );
-  if (hasExplicitContext) return locationContext;
-
-  const sessionId = job?.recordingSessionId ?? job?.metadata?.recording_session_id;
-  if (job?.analysisKind === "multiview") {
-    return { source: "sync_recording", sessionId };
-  }
-  if (sessionId) {
-    return { source: "recorded", sessionId };
-  }
-  return { source: "upload" };
+  if (!job) return taskContextFromLocation();
+  const ref = resolveLibraryRefFromAnalysisJob(job);
+  if (!ref || ref.kind === "upload") return { source: "upload" };
+  return { source: ref.kind === "sync_recording" ? "sync_recording" : "recorded", sessionId: ref.sourceId };
 }
 
 export function taskListPathForJob(job?: TaskContextJobLike | null): NavigatePath {
@@ -176,6 +159,9 @@ export interface LibraryRefLike {
 }
 
 interface LibraryRefJobLike {
+  sourceStatus?: string;
+  sourceAssetRef?: LibraryRefLike | null;
+  visibility?: string;
   analysisKind?: string;
   recordingSessionId?: string;
   videoId?: string;
@@ -185,21 +171,10 @@ interface LibraryRefJobLike {
   };
 }
 
-/**
- * 按 Library ownership 规则解析 job → Library ref，用于 capture origin 完成后的结果定位。
- * - multiview 或带 `capture_take_id` 的任务 → `sync_recording`（双摄 take 派生）。
- * - 带 recordingSessionId → `recording`。
- * - 仅带 videoId → `upload`。
- * - 无法归属 → null（调用方降级 legacy 工程结果）。
- */
+/** 归属仅由后端确认。旧响应和空引用均不能用于素材导航。 */
 export function resolveLibraryRefFromAnalysisJob(job?: LibraryRefJobLike | null): LibraryRefLike | null {
-  if (!job) return null;
-  const sessionId = job.recordingSessionId ?? job.metadata?.recording_session_id;
-  const isDualCamDerived = job.analysisKind === "multiview" || Boolean(job.metadata?.capture_take_id);
-  if (isDualCamDerived) {
-    return sessionId ? { kind: "sync_recording", sourceId: sessionId } : null;
-  }
-  if (sessionId) return { kind: "recording", sourceId: sessionId };
-  if (job.videoId) return { kind: "upload", sourceId: job.videoId };
-  return null;
+  const ref = job?.sourceAssetRef;
+  if (!ref || typeof ref.sourceId !== "string" || !ref.sourceId.trim() || job?.visibility === "internal") return null;
+  if (ref.kind === "upload") return job?.sourceStatus === "upload" ? ref : null;
+  return job?.sourceStatus === "verified_recording" && (ref.kind === "recording" || ref.kind === "sync_recording") ? ref : null;
 }

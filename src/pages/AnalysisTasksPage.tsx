@@ -1,3 +1,4 @@
+import { resolveLibraryRefFromAnalysisJob } from "../app/navigationContext";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Camera, ChevronDown, ChevronRight, Play, RefreshCw, Trash2, Upload, LayoutDashboard, Video, ArrowRight, ArrowDownUp, ListFilter } from "lucide-react";
 import type { NavigateFn, AppPath, TaskListSource } from "../app/navigationTypes";
@@ -454,19 +455,20 @@ export function AnalysisTasksPage({
 
   const visibleJobs = jobs ?? [];
   /** 双摄派生任务与上传任务使用同一归属解析，避免展示范围漂移。 */
-  const { recordingDerivedJobs, uploadJobs } = useMemo(
+  const { recordingDerivedJobs, uploadJobs, otherJobs } = useMemo(
     () => splitAnalysisJobsBySyncRecordings(visibleJobs, syncRecordings),
     [visibleJobs, syncRecordings],
   );
-  /** 按当前排序配置渲染的上传任务列表（排序不改变统计与批量删除的可见集） */
+  const generalJobs = useMemo(() => [...uploadJobs, ...otherJobs], [uploadJobs, otherJobs]);
+  /** 按当前排序配置渲染的一般任务列表（排序不改变统计与批量删除的可见集） */
   const sortedUploadJobs = useMemo(
-    () => sortAnalysisJobs(uploadJobs, sortKey, sortDir),
-    [uploadJobs, sortKey, sortDir],
+    () => sortAnalysisJobs(generalJobs, sortKey, sortDir),
+    [generalJobs, sortKey, sortDir],
   );
   /** 失败/取消的终端任务：一键清除的目标 */
   const terminalJobs = useMemo(
-    () => uploadJobs.filter(isTerminalAnalysisJob),
-    [uploadJobs],
+    () => generalJobs.filter(isTerminalAnalysisJob),
+    [generalJobs],
   );
   const terminalJobIds = terminalJobs.map((job) => job.id);
   const activeCount = visibleJobs.filter(isActiveAnalysisJob).length;
@@ -484,8 +486,8 @@ export function AnalysisTasksPage({
 
   /** 上传 tab 内可删除任务：「按类型选择」只作用于这些可见任务 */
   const uploadEligibleJobs = useMemo(
-    () => uploadJobs.filter((job) => !isActiveAnalysisJob(job)),
-    [uploadJobs],
+    () => generalJobs.filter((job) => !isActiveAnalysisJob(job)),
+    [generalJobs],
   );
   /** 「按类型选择」弹层的三个分析模式行：可删任务计数 + 勾选三态 */
   const modeRows = useMemo(
@@ -501,7 +503,7 @@ export function AnalysisTasksPage({
     [uploadEligibleJobs, selectedJobIds],
   );
 
-  /** 按「类型筛选」过滤后的上传任务列表（默认全部） */
+  /** 按「类型筛选」过滤后的一般任务列表（默认全部） */
   const filteredUploadJobs = useMemo(
     () => (modeFilter === "all" ? sortedUploadJobs : sortedUploadJobs.filter((job) => job.analysisMode === modeFilter)),
     [sortedUploadJobs, modeFilter],
@@ -727,7 +729,7 @@ export function AnalysisTasksPage({
         <div className="grid gap-3 rounded-3xl border border-[var(--ui-border)] bg-[var(--ui-surface)]/75 p-5 shadow-sm">
           {(sourceFilter === "upload"
             ? [
-              ["全部任务", uploadJobs.length],
+              ["全部任务", generalJobs.length],
               ["分析中", activeCount],
               ["已完成", completedCount],
               ["失败", failedCount],
@@ -773,7 +775,7 @@ export function AnalysisTasksPage({
           type="button"
         >
           <Upload size={14} className="inline mr-1.5" />
-          上传视频任务
+          一般分析任务
         </button>
         <button
           className={`px-5 py-2.5 rounded-full text-sm font-bold transition ${
@@ -797,7 +799,7 @@ export function AnalysisTasksPage({
         </button>
       </div>
 
-      {/* 上传视频任务列表 */}
+      {/* 一般分析任务列表 */}
       {sourceFilter === "upload" && (
         <>
           {jobs === null ? (
@@ -805,7 +807,7 @@ export function AnalysisTasksPage({
               <p className="text-sm font-bold text-[var(--ui-brand-deep)]">正在读取任务列表</p>
               <p className="mt-2 text-sm text-slate-500">正在连接后端并同步历史分析任务。</p>
             </section>
-          ) : uploadJobs.length === 0 ? (
+          ) : generalJobs.length === 0 ? (
             <section className="mt-6 sport-card p-8 text-center">
               <p className="text-sm font-bold uppercase tracking-[0.18em] text-[var(--ui-brand-deep)]">暂无分析任务</p>
               <h2 className="mt-3 text-3xl font-black text-[var(--ui-ink)]">先上传一场比赛</h2>
@@ -1007,6 +1009,7 @@ export function AnalysisTasksPage({
                   key={group.fieldSession?.id ?? "uncategorized"}
                   fieldSession={group.fieldSession}
                   recordings={group.recordings}
+                  jobs={visibleJobs}
                   onNavigate={onNavigate}
                   onRefresh={() => { void loadRecordings(); void loadFieldSessions(); }}
                   onPlay={handlePlaySession}
@@ -1064,7 +1067,7 @@ export function AnalysisTasksPage({
                     onPlay={handlePlaySyncSession}
                     onMerge={handleMergeSyncRecording}
                     merging={mergingSyncRecordingIds.has(sr.session_id)}
-                    analysisJobs={recordingDerivedJobs.filter((job) => isAnalysisJobForSyncRecording(job, sr))}
+                    analysisJobs={recordingDerivedJobs}
                   />
                 </div>
               ))}
@@ -1157,6 +1160,7 @@ export function AnalysisTaskCard({
 }) {
   const status = analysisStatusMeta(job.status);
   const currentStage = job.stages.find((stage) => stage.id === job.stage) ?? job.stages.find((stage) => stage.status === "active");
+  const ref = resolveLibraryRefFromAnalysisJob(job);
   const updatedAt = formatDateTime(job.updatedAt || job.createdAt);
   const canCancel = isCancelableAnalysisJob(job);
   const isInterrupted = job.status === "interrupted";
@@ -1201,27 +1205,27 @@ export function AnalysisTaskCard({
           <p className="mt-2 text-sm leading-6 text-slate-600">
             {job.metadata.fileName} · {job.metadata.venue} · {job.metadata.athleteLabel}
           </p>
-          {job.recordingSessionId || job.cameraSlot || job.metadata.recording_session_id ? (
+          {ref && ref.kind !== "upload" ? (
             <div className="mt-3 inline-flex flex-wrap items-center gap-2 rounded-2xl border border-[var(--ui-brand-deep)]/20 bg-[var(--ui-surface-mint-soft)] px-3 py-1.5 text-xs">
               <span className="inline-flex items-center gap-1 font-black text-[var(--ui-brand-deep)]">
                 <Video size={12} aria-hidden="true" />
                 来源录制
               </span>
-              {(job.cameraSlot ?? job.metadata.camera_slot) ? (
+              {job.cameraSlot ? (
                 <span className="rounded-full bg-[var(--ui-surface)]/80 px-2 py-0.5 font-bold text-[var(--ui-ink)]">
-                  {(job.cameraSlot ?? job.metadata.camera_slot) === "cam_1" ? "底线 A 机位" : "底线 B 机位"}
+                  {job.cameraSlot === "cam_1" ? "底线 A 机位" : "底线 B 机位"}
                 </span>
               ) : null}
               <button
                 className="ml-1 inline-flex items-center gap-0.5 font-bold text-[var(--ui-brand-deep)] underline-offset-2 hover:underline"
-                onClick={() => onNavigate(`/capture/${job.recordingSessionId ?? job.metadata.recording_session_id}/analyze?cam=${job.cameraSlot ?? job.metadata.camera_slot ?? "cam_1"}` as AppPath)}
+                onClick={() => onNavigate(`/library/${ref.kind}/${encodeURIComponent(ref.sourceId)}` as AppPath)}
                 type="button"
               >
                 <ArrowRight size={12} aria-hidden="true" />
                 返回录制
               </button>
             </div>
-          ) : null}
+          ) : <span className="text-xs">{job.sourceStatus === "upload" ? "普通上传" : job.sourceStatus === "verified_recording" ? "已核实录制" : "来源未知"}</span>}
           <div className="mt-4 grid gap-2 text-sm sm:grid-cols-3">
             <TaskMeta label="更新时间" value={updatedAt} />
             <TaskMeta label="当前阶段" value={currentStage?.label ?? job.stage} />
@@ -1351,7 +1355,7 @@ export function SyncRecordingTaskCard({
   onPlay,
   onMerge,
   merging = false,
-  analysisJobs = [],
+  analysisJobs: candidates = [],
 }: {
   session: SyncRecordingSession;
   onDelete: (sessionId: string) => void;
@@ -1389,6 +1393,7 @@ export function SyncRecordingTaskCard({
     }
     return null;
   })();
+  const analysisJobs = candidates.filter(job => isAnalysisJobForSyncRecording(job, session));
   const taskGroups = groupDualCameraAnalysisJobs(analysisJobs, session);
   const taskContext = { source: "sync_recording" as const, sessionId: session.session_id };
   const navigateWithTaskContext = (path: string) => onNavigate(withTaskListContext(path, taskContext));

@@ -33,6 +33,7 @@ function makeJob(id: string, kind = "multiview"): AnalysisJobSummary {
     progress: 100,
     createdAt: "2026-08-08T00:00:00.000Z",
     updatedAt: "2026-08-08T00:00:00.000Z",
+    sourceStatus: "verified_recording", sourceAssetRef: { kind: "sync_recording", sourceId: "sync_1" },
     analysisKind: kind,
     analysisMode: "real",
     metadata: {

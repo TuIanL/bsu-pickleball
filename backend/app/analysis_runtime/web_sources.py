@@ -75,7 +75,7 @@ def validate_binding(request, sources, *, db=None):
 
 def verified_metadata(metadata, sources, binding, *, db=None, with_registration=False):
     """No single-camera call to take_context: it requires two synced views."""
-    from app.services.recording_source_service import consistent, registry, registration, mismatch
+    from app.services.recording_source_service import consistent, registry, registration, registered_bindings, mismatch
 
     take_id = consistent(metadata.capture_take_id, binding.take_id if binding else None)
     reg = None
@@ -85,6 +85,8 @@ def verified_metadata(metadata, sources, binding, *, db=None, with_registration=
         with registry(db) as current:
             reg = registration(current, metadata.recording_session_id, take_id,
                                [s.video_id for s in sources], metadata.camera_slot)
+            if binding and {(s.video_id, s.view_id, s.camera_id) for s in sources} != registered_bindings(reg):
+                raise mismatch()
         metadata = metadata.model_copy(update={"capture_take_id": reg.take_id,
                                                "recording_session_id": reg.session_id})
     return (metadata, reg) if with_registration else metadata

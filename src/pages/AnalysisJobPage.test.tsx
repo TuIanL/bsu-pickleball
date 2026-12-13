@@ -297,7 +297,7 @@ describe("AnalysisJobPage origin 化导航", () => {
       "",
       `/analysis/job-test?return=${encodeURIComponent("/library/upload/vid-1?view=overview")}`,
     );
-    vi.mocked(analysisClient.getAnalysisJob).mockResolvedValue(makeCompletedJob());
+    vi.mocked(analysisClient.getAnalysisJob).mockResolvedValue(makeCompletedJob({ sourceStatus: "upload", sourceAssetRef: { kind: "upload", sourceId: "vid-1" }, }));
     libraryMocks.resolveLibraryItemByRef.mockResolvedValue(makeLibraryItem());
     const onNavigate = vi.fn();
 
@@ -321,6 +321,7 @@ describe("AnalysisJobPage origin 化导航", () => {
     );
     vi.mocked(analysisClient.getAnalysisJob).mockResolvedValue(
       makeJob({
+        sourceStatus: "upload", sourceAssetRef: { kind: "upload", sourceId: "vid-1" },
         status: "failed",
         stage: "detection",
         progress: 42,
@@ -341,7 +342,7 @@ describe("AnalysisJobPage origin 化导航", () => {
   it("capture origin completed 经 job→Library ref 进入工作区", async () => {
     window.history.replaceState({}, "", `/analysis/job-test?return=${encodeURIComponent("/capture/fs-1")}`);
     vi.mocked(analysisClient.getAnalysisJob).mockResolvedValue(
-      makeCompletedJob({ id: "job-test", recordingSessionId: "rec-1", analysisKind: "single_view" } as Partial<AnalysisJobSummary>),
+      makeCompletedJob({ id: "job-test", sourceStatus: "verified_recording", sourceAssetRef: { kind: "recording", sourceId: "rec-1" }, recordingSessionId: "rec-1", analysisKind: "single_view" } as Partial<AnalysisJobSummary>),
     );
     const onNavigate = vi.fn();
 

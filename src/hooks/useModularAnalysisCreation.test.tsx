@@ -73,8 +73,10 @@ describe("modular creation state transitions", () => {
     api.createModuleJob.mockRejectedValue(new AnalysisApiError({ message: "offline", path: "/jobs", url: "/jobs", isNetworkError: true }));
     await act(() => hook.result.current.submit()); expect(hook.result.current.uncertain).toBe(true);
     await act(() => hook.result.current.submit()); expect(api.createModuleJob).toHaveBeenCalledTimes(1);
-    const job = { id: "saved", analysisEngine: "modular_v1", planHash: "hash" };
-    api.listAnalysisJobs.mockResolvedValue([job, { id: "other", planHash: "other" }]);
+    const job = { id: "saved", analysisEngine: "modular_v1", planHash: "hash", sourceStatus: "upload", sourceAssetRef: { kind: "upload", sourceId: "video-1" } };
+    api.listAnalysisJobs.mockResolvedValue([job, { id: "other", planHash: "other" },
+      { ...job, id: "foreign", sourceAssetRef: { kind: "upload", sourceId: "video-2" } },
+      { ...job, id: "unknown", sourceAssetRef: null }]);
     await act(() => hook.result.current.checkHistory()); expect(hook.result.current.history).toEqual([job]);
     act(() => hook.result.current.openHistoryJob(hook.result.current.history[0]));
     expect(hook.onCreated).toHaveBeenCalledWith(job, sources);

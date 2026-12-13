@@ -120,3 +120,20 @@ describe("analysisRuntimeStore", () => {
     document.dispatchEvent(new Event("visibilitychange"));
   });
 });
+
+it("轮询不从旧 Session 字段恢复已撤销的素材引用", async () => {
+  vi.useFakeTimers();
+  try {
+    const job = { id: "active", status: "processing", progress: 25, stages: [], recordingSessionId: "s", sourceStatus: "verified_recording" };
+    const ref = { kind: "recording", sourceId: "s" };
+    getAnalysisJob.mockResolvedValueOnce({ ...job, sourceAssetRef: ref }).mockResolvedValueOnce({ ...job, sourceAssetRef: null });
+    watchAnalysisJob(job.id);
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(getAnalysisRuntimeSnapshot(job.id)?.sourceAssetRef).toEqual(ref);
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(getAnalysisRuntimeSnapshot(job.id)?.sourceAssetRef).toBeNull();
+  } finally {
+    unwatchAnalysisJob("active", true);
+    vi.useRealTimers();
+  }
+});

@@ -27,6 +27,7 @@ const session: SyncRecordingSession = {
 
 function makeJob(id: string, overrides: Partial<AnalysisJobSummary> = {}): AnalysisJobSummary {
   return {
+    sourceStatus: "verified_recording", sourceAssetRef: { kind: "sync_recording", sourceId: "sync-1" },
     id,
     status: "completed",
     stage: "report",
@@ -49,11 +50,11 @@ function makeJob(id: string, overrides: Partial<AnalysisJobSummary> = {}): Analy
 }
 
 describe("dualCameraAnalysisGrouping", () => {
-  it("matches a recording by session id or capture take id", () => {
+  it("matches verified references for session and reverified take jobs", () => {
     expect(isAnalysisJobForSyncRecording(makeJob("session", { recordingSessionId: "sync-1" }), session)).toBe(true);
     expect(isAnalysisJobForSyncRecording(makeJob("legacy-session", { metadata: { ...makeJob("m").metadata, recording_session_id: "sync-1" } }), session)).toBe(true);
     expect(isAnalysisJobForSyncRecording(makeJob("take", { metadata: { ...makeJob("m").metadata, capture_take_id: "take-1" } }), session)).toBe(true);
-    expect(isAnalysisJobForSyncRecording(makeJob("other", { recordingSessionId: "sync-other" }), session)).toBe(false);
+    expect(isAnalysisJobForSyncRecording(makeJob("other", { sourceAssetRef: null, recordingSessionId: "sync-other" }), session)).toBe(false);
   });
 
   it("keeps sorting stable when updatedAt is missing or equal", () => {
@@ -82,7 +83,7 @@ describe("dualCameraAnalysisGrouping", () => {
     });
     const cam1Old = makeJob("cam1-old", { cameraSlot: "cam_1", updatedAt: "2026-08-10T10:00:00.000Z" });
     const cam1New = makeJob("cam1-new", { cameraSlot: "cam_1", updatedAt: "2026-08-10T12:00:00.000Z" });
-    const cam2ByVideo = makeJob("cam2-video", { videoId: "video-b", updatedAt: "2026-08-10T09:00:00.000Z" });
+    const cam2ByVideo = makeJob("cam2-video", { videoId: "video-b", cameraSlot: "cam_2", updatedAt: "2026-08-10T09:00:00.000Z" });
     const unknown = makeJob("unknown", { videoId: "video-unknown" });
 
     const groups = groupDualCameraAnalysisJobs(
@@ -103,11 +104,21 @@ describe("dualCameraAnalysisGrouping", () => {
     const takeJob = makeJob("take-derived", {
       metadata: { ...makeJob("metadata").metadata, capture_take_id: "take-1" },
     });
-    const uploadJob = makeJob("plain-upload");
+    const uploadJob = makeJob("plain-upload", { sourceStatus: "upload", sourceAssetRef: { kind: "upload", sourceId: "vid-1" }, });
 
     const split = splitAnalysisJobsBySyncRecordings([takeJob, uploadJob], [session]);
 
     expect(split.recordingDerivedJobs.map((job) => job.id)).toEqual(["take-derived"]);
     expect(split.uploadJobs.map((job) => job.id)).toEqual(["plain-upload"]);
   });
+});
+
+it("同名 Session、旧 Take 和 Video 不能替代双摄引用或补猜机位", () => {
+  const legacy = makeJob("legacy", { recordingSessionId: "sync-1", sourceAssetRef: undefined,
+    videoId: "video-b", metadata: { ...makeJob("m").metadata, capture_take_id: "take-1" } });
+  const foreign = makeJob("other", { sourceAssetRef: { kind: "recording", sourceId: "sync-1" } });
+  const noSlot = makeJob("verified", { videoId: "video-b" });
+  expect(splitAnalysisJobsBySyncRecordings([legacy, foreign], [session]).otherJobs).toEqual([legacy, foreign]);
+  expect(groupDualCameraAnalysisJobs([legacy, foreign, noSlot], session).unassigned).toEqual([noSlot]);
+  expect(getDualCameraTaskSlot(noSlot, session)).toBeNull();
 });

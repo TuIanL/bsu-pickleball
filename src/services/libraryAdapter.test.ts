@@ -111,15 +111,15 @@ describe("buildLibraryItems", () => {
 
   it("双摄 primary 永远取 multiview Parent，A/B 单摄不顶替（D9）", async () => {
     const parentNew = job({
-      id: "mv-2", analysisKind: "multiview", recordingSessionId: "sync-1",
+      id: "mv-2", analysisKind: "multiview", sourceStatus: "verified_recording", sourceAssetRef: { kind: "sync_recording", sourceId: "sync-1" }, recordingSessionId: "sync-1",
       updatedAt: "2026-08-20T10:20:00Z", metadata: meta({ recording_session_id: "sync-1" }),
     });
     const parentOld = job({
-      id: "mv-1", analysisKind: "multiview", recordingSessionId: "sync-1",
+      id: "mv-1", analysisKind: "multiview", sourceStatus: "verified_recording", sourceAssetRef: { kind: "sync_recording", sourceId: "sync-1" }, recordingSessionId: "sync-1",
       updatedAt: "2026-08-20T09:00:00Z", metadata: meta({ recording_session_id: "sync-1" }),
     });
     const aSingle = job({
-      id: "a-1", analysisKind: "single_view", recordingSessionId: "sync-1", cameraSlot: "cam_1",
+      id: "a-1", analysisKind: "single_view", sourceStatus: "verified_recording", sourceAssetRef: { kind: "sync_recording", sourceId: "sync-1" }, recordingSessionId: "sync-1", cameraSlot: "cam_1",
       updatedAt: "2026-08-20T10:32:00Z", metadata: meta({ recording_session_id: "sync-1" }), visibility: "public",
     });
     listAnalysisJobs.mockResolvedValue([parentNew, parentOld, aSingle]);
@@ -199,9 +199,9 @@ describe("buildLibraryItems", () => {
     expect(syncNoVideo.thumbnailUrl).toBeUndefined();
   });
 
-  it("recording 素材按 recordingSessionId 归属：running 任务为 active，不占 primaryResult", async () => {
+  it("recording 素材按录制引用归属：running 任务为 active，不占 primaryResult", async () => {
     const recJob = job({
-      id: "r-job", analysisKind: "single_view", recordingSessionId: "rec-1",
+      id: "r-job", analysisKind: "single_view", sourceStatus: "verified_recording", sourceAssetRef: { kind: "recording", sourceId: "rec-1" }, recordingSessionId: "rec-1",
       metadata: meta({ recording_session_id: "rec-1" }), status: "processing", progress: 62,
       stages: [{ id: "tracking", label: "轨迹跟踪", status: "active", detail: "" }],
     });
@@ -224,7 +224,7 @@ describe("buildLibraryItems", () => {
     const lostJob = job({
       id: "lost-job",
       analysisKind: "single_view",
-      recordingSessionId: "rec-1",
+      sourceStatus: "verified_recording", sourceAssetRef: { kind: "recording", sourceId: "rec-1" }, recordingSessionId: "rec-1",
       metadata: meta({ recording_session_id: "rec-1" }),
       status: "interrupted",
       progress: 62,
@@ -247,12 +247,12 @@ describe("buildLibraryItems", () => {
 
   it("再次分析期间 primaryResult 保持旧 completed 结果，不被 active 顶掉", async () => {
     const oldResult = job({
-      id: "job-A", analysisKind: "single_view", recordingSessionId: "rec-1",
+      id: "job-A", analysisKind: "single_view", sourceStatus: "verified_recording", sourceAssetRef: { kind: "recording", sourceId: "rec-1" }, recordingSessionId: "rec-1",
       updatedAt: "2026-08-20T10:00:00Z",
       metadata: meta({ recording_session_id: "rec-1", matchTitle: "旧比赛" }), status: "completed",
     });
     const newActive = job({
-      id: "job-B", analysisKind: "single_view", recordingSessionId: "rec-1",
+      id: "job-B", analysisKind: "single_view", sourceStatus: "verified_recording", sourceAssetRef: { kind: "recording", sourceId: "rec-1" }, recordingSessionId: "rec-1",
       updatedAt: "2026-08-20T11:00:00Z",
       metadata: meta({ recording_session_id: "rec-1" }), status: "processing", progress: 46,
     });
@@ -281,11 +281,11 @@ describe("buildLibraryItems", () => {
 
   it("sync 无 multiview Parent 时 primary 为 undefined，A/B 单摄 NEVER primary", async () => {
     const aSingle = job({
-      id: "a-1", analysisKind: "single_view", recordingSessionId: "sync-1", cameraSlot: "cam_1",
+      id: "a-1", analysisKind: "single_view", sourceStatus: "verified_recording", sourceAssetRef: { kind: "sync_recording", sourceId: "sync-1" }, recordingSessionId: "sync-1", cameraSlot: "cam_1",
       updatedAt: "2026-08-20T10:32:00Z", metadata: meta({ recording_session_id: "sync-1" }), visibility: "public",
     });
     const bSingle = job({
-      id: "b-1", analysisKind: "single_view", recordingSessionId: "sync-1", cameraSlot: "cam_2",
+      id: "b-1", analysisKind: "single_view", sourceStatus: "verified_recording", sourceAssetRef: { kind: "sync_recording", sourceId: "sync-1" }, recordingSessionId: "sync-1", cameraSlot: "cam_2",
       updatedAt: "2026-08-20T10:33:00Z", metadata: meta({ recording_session_id: "sync-1" }), visibility: "public",
     });
     listAnalysisJobs.mockResolvedValue([aSingle, bSingle]);
@@ -305,7 +305,7 @@ describe("buildLibraryItems", () => {
     expect(idle[0].displayState).toBe("pending");
 
     const recJob = job({
-      id: "r-job", analysisKind: "single_view", recordingSessionId: "rec-1",
+      id: "r-job", analysisKind: "single_view", sourceStatus: "verified_recording", sourceAssetRef: { kind: "recording", sourceId: "rec-1" }, recordingSessionId: "rec-1",
       metadata: meta({ recording_session_id: "rec-1" }), status: "processing", progress: 62,
     });
     listAnalysisJobs.mockResolvedValue([recJob]);
@@ -314,7 +314,7 @@ describe("buildLibraryItems", () => {
     });
     expect(analyzing.find((i) => i.ref.kind === "recording")?.displayState).toBe("analyzing");
 
-    const doneJob = job({ id: "done", analysisKind: "single_view", recordingSessionId: "rec-1", metadata: meta({ recording_session_id: "rec-1" }), status: "completed" });
+    const doneJob = job({ id: "done", analysisKind: "single_view", sourceStatus: "verified_recording", sourceAssetRef: { kind: "recording", sourceId: "rec-1" }, recordingSessionId: "rec-1", metadata: meta({ recording_session_id: "rec-1" }), status: "completed" });
     listAnalysisJobs.mockResolvedValue([doneJob]);
     const completed = await buildLibraryItems({
       videos: [], recordings: [recording({ session_id: "rec-1" })], syncRecordings: [], jobs: [doneJob],
@@ -330,7 +330,7 @@ describe("buildLibraryItems", () => {
 
   it("语义标题优先取 analysis metadata.matchTitle，其次 court_name 与时间+形式", async () => {
     const titledJob = job({
-      id: "t", analysisKind: "single_view", recordingSessionId: "rec-1",
+      id: "t", analysisKind: "single_view", sourceStatus: "verified_recording", sourceAssetRef: { kind: "recording", sourceId: "rec-1" }, recordingSessionId: "rec-1",
       metadata: meta({ recording_session_id: "rec-1", matchTitle: "北京公开赛 · 男双决赛" }), status: "completed",
     });
     listAnalysisJobs.mockResolvedValue([titledJob]);
@@ -421,7 +421,7 @@ describe("buildLibraryItems", () => {
 
 describe("module history keeps legacy report selection", () => {
   it("keeps completed full report A while recording completed module B and active C", async () => {
-    const jobs = [job({ id: "A", videoId: "video-1", analysisEngine: "legacy_v1" }), job({ id: "B", videoId: "video-1", analysisEngine: "modular_v1", analysisTargets: ["ball.detect"], createdAt: "2026-08-21" }), job({ id: "C", videoId: "video-1", analysisEngine: "modular_v1", status: "processing", createdAt: "2026-08-22" })];
+    const jobs = [job({ id: "A", sourceStatus: "upload", sourceAssetRef: { kind: "upload", sourceId: "video-1" }, videoId: "video-1", analysisEngine: "legacy_v1" }), job({ id: "B", sourceStatus: "upload", sourceAssetRef: { kind: "upload", sourceId: "video-1" }, videoId: "video-1", analysisEngine: "modular_v1", analysisTargets: ["ball.detect"], createdAt: "2026-08-21" }), job({ id: "C", sourceStatus: "upload", sourceAssetRef: { kind: "upload", sourceId: "video-1" }, videoId: "video-1", analysisEngine: "modular_v1", status: "processing", createdAt: "2026-08-22" })];
     const [item] = await buildLibraryItems({ videos: [video({})], recordings: [], syncRecordings: [], jobs });
     expect(item.primaryResultAnalysisJobId).toBe("A");
     expect(item.analysisJobs.map((j) => j.id)).toEqual(expect.arrayContaining(["A", "B", "C"]));
@@ -429,12 +429,12 @@ describe("module history keeps legacy report selection", () => {
     expect(item.activeAnalysisJobId).toBe("C");
   });
   it("does not mistake a module-only completion for a full report or a failed analysis", async () => {
-    const [item] = await buildLibraryItems({ videos: [video({})], recordings: [], syncRecordings: [], jobs: [job({ videoId: "video-1", analysisEngine: "modular_v1" })] });
+    const [item] = await buildLibraryItems({ videos: [video({})], recordings: [], syncRecordings: [], jobs: [job({ sourceStatus: "upload", sourceAssetRef: { kind: "upload", sourceId: "video-1" }, videoId: "video-1", analysisEngine: "modular_v1" })] });
     expect(item.primaryResultAnalysisJobId).toBeUndefined();
     expect(item.analysisState).toBe("succeeded");
   });
   it("retains A/B module jobs in a dual recording history without promoting a single camera report", async () => {
-    const jobs = [job({ id: "module-b", recordingSessionId: "sync-1", videoId: "video-b", cameraSlot: "cam_2", analysisEngine: "modular_v1", analysisTargets: ["player.detect"], metadata: meta({ recording_session_id: "sync-1", camera_slot: "cam_2" }) })];
+    const jobs = [job({ id: "module-b", sourceStatus: "verified_recording", sourceAssetRef: { kind: "sync_recording", sourceId: "sync-1" }, recordingSessionId: "sync-1", videoId: "video-b", cameraSlot: "cam_2", analysisEngine: "modular_v1", analysisTargets: ["player.detect"], metadata: meta({ recording_session_id: "sync-1", camera_slot: "cam_2" }) })];
     const [item] = await buildLibraryItems({ videos: [], recordings: [], syncRecordings: [sync({ registered_video_ids: { cam_1: "video-a", cam_2: "video-b" } })], jobs });
     expect(item.analysisJobs).toEqual(expect.arrayContaining([expect.objectContaining({ id: "module-b", cameraSlot: "cam_2" })]));
     expect(item.primaryResultAnalysisJobId).toBeUndefined();

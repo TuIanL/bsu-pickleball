@@ -1,3 +1,4 @@
+import { resolveLibraryRefFromAnalysisJob } from "../app/navigationContext";
 import { useState, useEffect, useMemo } from "react";
 import { ArrowRight, LineChart } from "lucide-react";
 import type { NavigateFn } from "../app/navigationTypes";
@@ -520,11 +521,7 @@ export function useAnalysisResultReport(jobId?: string) {
 
         // 用户自定义显示标题优先于 Job 提交时的 matchTitle，与 Library 卡片一致
         let displayTitle: string | undefined;
-        const ref = nextJob?.metadata?.recording_session_id
-          ? { kind: "recording" as const, sourceId: nextJob.metadata.recording_session_id }
-          : nextJob?.videoId
-            ? { kind: "upload" as const, sourceId: nextJob.videoId }
-            : null;
+        const ref = resolveLibraryRefFromAnalysisJob(nextJob);
         if (ref) {
           try {
             const item = await resolveLibraryItemByRef(ref);

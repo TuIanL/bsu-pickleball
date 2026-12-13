@@ -1,3 +1,4 @@
+import { ownershipErrorMessage } from "../services/analysisClient";
 import { AnalysisModeSelector } from "../components/analysis/AnalysisModeSelector";
 import { ModularAnalysisCreator } from "../components/analysis/ModularAnalysisCreator";
 import { readAnalysisMode } from "../services/analysisModeConfig";
@@ -155,7 +156,7 @@ export function RecordingAnalyzePage({ sessionId, cam, onNavigate }: RecordingAn
     } catch (err) {
       setSubmitError({
         title: "分析任务创建失败",
-        body: err instanceof Error ? err.message : "请检查后端连接后重试。",
+        body: ownershipErrorMessage(err) ?? (err instanceof Error ? err.message : "请检查后端连接后重试。"),
       });
     } finally {
       setIsSubmitting(false);
@@ -288,7 +289,7 @@ export function RecordingAnalyzePage({ sessionId, cam, onNavigate }: RecordingAn
           isSubmitting={isSubmitting}
         />
 
-        </> : <ModularAnalysisCreator key={`${sessionId}:${camSlot}`} mode={creationMode} sourceKey={`${sessionId}:${camSlot}`}
+        </> : <ModularAnalysisCreator recordingKind="sync_recording" key={`${sessionId}:${camSlot}`} mode={creationMode} sourceKey={`${sessionId}:${camSlot}`}
           prepare={() => prepareModuleVideo(videoId!, camSlot)} sourceReady={Boolean(videoId)}
           metadata={{ fileName: `${sessionId}-${camSlot}.mp4`, matchTitle: session.court_name || "录制专项分析", venue: session.court_name || "未知球场",
             matchDate: session.started_at?.slice(0, 10) ?? new Date().toISOString().slice(0, 10),

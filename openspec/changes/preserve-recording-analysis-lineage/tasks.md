@@ -1,4 +1,4 @@
-> P0-01 GitHub 分支评审整改。任务共 35 项，已完成 17 项，未完成 18 项。七份 Capability Specs Delta 的实施依据见设计及验收矩阵。
+> P0-01 GitHub 分支评审整改。任务共 35 项，已完成 32 项，未完成 3 项。七份 Capability Specs Delta 的实施依据见设计及验收矩阵。
 
 ## 1. 来源对象与只读核验层
 
@@ -28,27 +28,27 @@
 
 ## 4. 内部自动分析可信入口
 
-- [ ] 4.1 定义进程内 `TrustedRecordingSource`（frozen dataclass）与创建入口 keyword-only 参数 `trusted_source`，确认不出现在 `AnalysisJobCreate` 或任何 HTTP schema
-- [ ] 4.2 改造 `SessionService.stop_session` / `_trigger_analysis`（`session_service.py:396`、`:835`）：构造可信上下文、补齐 metadata 的 `recording_session_id`，保持停录顺序与 `rally_context_enabled` 门控
-- [ ] 4.3 `[新增]` 单测：被停止 Session 的最终快照尚未落盘时仍能创建任务；创建抛错时录制仍 completed、`auto_analysis_job_id=None`、Session 落盘与 `write_capture_metadata` 均完成（原因：T4 要求「自动分析失败不得破坏停录」，既有 `try/except` 语义必须锁死）
-- [ ] 4.4 单测及 API 契约回归：从顶层或 metadata 伪造内部快照、位置或公开状态/素材引用都不能获得信任；覆盖 Take/Track 冲突时不创建，以及 `rally_context_enabled` 开/关两条分支
+- [x] 4.1 定义进程内 `TrustedRecordingSource`（frozen dataclass）与创建入口 keyword-only 参数 `trusted_source`，确认不出现在 `AnalysisJobCreate` 或任何 HTTP schema
+- [x] 4.2 改造 `SessionService.stop_session` / `_trigger_analysis`（`session_service.py:396`、`:835`）：构造可信上下文、补齐 metadata 的 `recording_session_id`，保持停录顺序与 `rally_context_enabled` 门控
+- [x] 4.3 `[新增]` 单测：被停止 Session 的最终快照尚未落盘时仍能创建任务；创建抛错时录制仍 completed、`auto_analysis_job_id=None`、Session 落盘与 `write_capture_metadata` 均完成（原因：T4 要求「自动分析失败不得破坏停录」，既有 `try/except` 语义必须锁死）
+- [x] 4.4 单测及 API 契约回归：从顶层或 metadata 伪造内部快照、位置或公开状态/素材引用都不能获得信任；覆盖 Take/Track 冲突时不创建，以及 `rally_context_enabled` 开/关两条分支
 
 ## 5. camera_slot 单摄/双摄语义
 
-- [ ] 5.1 保持单摄 `camera_slot` 可省略，兼容字段保留省略语义。规范身份仅在登记能唯一核实机位时派生 canonical slot，不写入默认视图；显式 slot 对应 Video 不一致时拒绝，非法值仍由 `Literal` 返回 422
-- [ ] 5.2 双摄来源快照保存既有 `validate_binding` 核验通过的完整 `(video_id, slot, camera_id)` 集合；不改绑定逻辑，并保留 scene 标定 provenance 与 `referenceViewId` 校验
-- [ ] 5.3 `[新增]` 单测：仅凭 `camera_slot="cam_1"` 无法通过来源核验（默认视图标识不得当作来源身份），并覆盖双摄 slot 与实际绑定不一致时拒绝（原因：T3 明确「默认视图标识不能替代 Recording Session / Video / Take 核验」）
-- [ ] 5.4 `[新增]` 双摄 Parent 回归：同一 Take、参考机位和计划下，第二机位的登记 Video 或 `(video_id, slot, camera_id)` 集合变化时不得复用旧 Parent（原因：Parent 来源不是单一 reference Video）
+- [x] 5.1 保持单摄 `camera_slot` 可省略，兼容字段保留省略语义。规范身份仅在登记能唯一核实机位时派生 canonical slot，不写入默认视图；显式 slot 对应 Video 不一致时拒绝，非法值仍由 `Literal` 返回 422
+- [x] 5.2 双摄来源快照保存既有 `validate_binding` 核验通过的完整 `(video_id, slot, camera_id)` 集合；不改绑定逻辑，并保留 scene 标定 provenance 与 `referenceViewId` 校验
+- [x] 5.3 `[新增]` 单测：仅凭 `camera_slot="cam_1"` 无法通过来源核验（默认视图标识不得当作来源身份），并覆盖双摄 slot 与实际绑定不一致时拒绝（原因：T3 明确「默认视图标识不能替代 Recording Session / Video / Take 核验」）
+- [x] 5.4 `[新增]` 双摄 Parent 回归：同一 Take、参考机位和计划下，第二机位的登记 Video 或 `(video_id, slot, camera_id)` 集合变化时不得复用旧 Parent（原因：Parent 来源不是单一 reference Video）
 
 ## 6. 公共 API 投影、前端归属与错误兼容
 
-- [ ] 6.1 扩展 `AnalysisApiError`（`src/services/analysisClient.ts:159`）增加结构化 `errorCode` / `errorDetails`，在 `parseErrorBody`（`:475`）内解析 `{code, message, details}`
-- [ ] 6.2 创建页按 `code` 分支处理 HTTP 400 与 409（兼容旧 Modular 客户端历史 400），不按状态码推断业务含义，其他 400 不得被解释为来源冲突
-- [ ] 6.3 来源未知的 Job 仍在公共任务管理列表可读，并可按自身 Job ID 打开合法结果与报告。素材历史、活动任务及素材入口不认领这些 Job；客户端缺少新字段时按未知处理
-- [ ] 6.4 前端单测：400+code 与 409+code 同分支；普通 400 落默认分支；旧任务缺字段不抛异常
-- [ ] 6.5 后端 Session 查询通过统一的服务端来源解析和投影筛选，前端 `libraryAdapter.ts` 使用服务端 `sourceAssetRef` 匹配 Recording/Upload 的稳定素材引用。覆盖素材卡、历史、活动任务、结果与报告入口，移除 raw-field OR 和顶层优先回退；移除 analysisClient 归一化和 dualCameraAnalysisGrouping、AnalysisTasksPage、AnalysisDetailsPage 中的原始归属兜底，按服务端引用渲染分组、标题和回跳
-- [ ] 6.6 为各公开路由建立显式 allowlist 投影，输出 `sourceStatus`、规范 `recordingSessionId` 和可空 `sourceAssetRef` `{kind, sourceId}`。检查创建、列表、详情、进度和报告（含嵌套/间接结果）及其他复用摘要的路由；公开 schema 和实际响应均排除内部记录、业务快照、可信位置和绝对路径
-- [ ] 6.7 E1 前端组件/适配器与 mock 测试，E2a 公共 HTTP 契约测试：新录制/Upload/unknown 三态、双冲突 Session 过滤、素材历史/卡片/活动任务/结果和报告与后端一致，以及 unknown 通过自身 Job ID 保持可读。验证拒绝客户端伪造和内部字段泄漏；覆盖公共引用显式为空与字段缺省，直接 Job 报告仍可读且不显示素材标题/回跳
+- [x] 6.1 扩展 `AnalysisApiError`（`src/services/analysisClient.ts:159`）增加结构化 `errorCode` / `errorDetails`，在 `parseErrorBody`（`:475`）内解析 `{code, message, details}`
+- [x] 6.2 创建页按 `code` 分支处理 HTTP 400 与 409（兼容旧 Modular 客户端历史 400），不按状态码推断业务含义，其他 400 不得被解释为来源冲突
+- [x] 6.3 来源未知的 Job 仍在公共任务管理列表可读，并可按自身 Job ID 打开合法结果与报告。素材历史、活动任务及素材入口不认领这些 Job；客户端缺少新字段时按未知处理
+- [x] 6.4 前端单测：400+code 与 409+code 同分支；普通 400 落默认分支；旧任务缺字段不抛异常
+- [x] 6.5 后端 Session 查询通过统一的服务端来源解析和投影筛选，前端 `libraryAdapter.ts` 使用服务端 `sourceAssetRef` 匹配 Recording/Upload 的稳定素材引用。覆盖素材卡、历史、活动任务、结果与报告入口，移除 raw-field OR 和顶层优先回退；移除 analysisClient 归一化和 dualCameraAnalysisGrouping、AnalysisTasksPage、AnalysisDetailsPage 中的原始归属兜底，按服务端引用渲染分组、标题和回跳
+- [x] 6.6 为各公开路由建立显式 allowlist 投影，输出 `sourceStatus`、规范 `recordingSessionId` 和可空 `sourceAssetRef` `{kind, sourceId}`。检查创建、列表、详情、进度和报告（含嵌套/间接结果）及其他复用摘要的路由；公开 schema 和实际响应均排除内部记录、业务快照、可信位置和绝对路径
+- [x] 6.7 E1 前端组件/适配器与 mock 测试，E2a 公共 HTTP 契约测试：新录制/Upload/unknown 三态、双冲突 Session 过滤、素材历史/卡片/活动任务/结果和报告与后端一致，以及 unknown 通过自身 Job ID 保持可读。验证拒绝客户端伪造和内部字段泄漏；覆盖公共引用显式为空与字段缺省，直接 Job 报告仍可读且不显示素材标题/回跳
 
 ## 7. 验收与证据（Apply 后执行）
 

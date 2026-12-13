@@ -454,3 +454,302 @@ def test_snapshot_recanonicalization_is_read_only(registered, jobs):
     assert resolved.cameraSlot == "cam_2"
     assert resolved.fingerprint == source.snapshot_for(reg, "v").fingerprint
     assert jobs.get(job.id).recordingSourceSnapshot == original
+
+
+def test_volume_cache(jobs, monkeypatch):
+    import plistlib
+    from app.services import job_artifact_location as loc
+
+    mount = jobs.storage.outputs_dir.resolve()
+    monkeypatch.setattr(loc, "_volumes", {})
+    monkeypatch.setattr(loc, "sys", SimpleNamespace(platform="darwin"))
+    monkeypatch.setattr(Path, "is_mount", lambda p: p == mount)
+    original = Path.stat
+    device = 1
+    now = 0
+    monkeypatch.setattr(loc, "time", SimpleNamespace(monotonic=lambda: now))
+
+    def stat(p, **kwargs):
+        info = original(p, **kwargs)
+        if p == mount:
+            return SimpleNamespace(st_dev=device, st_mode=info.st_mode)
+        return info
+
+    monkeypatch.setattr(Path, "stat", stat)
+    proc = MagicMock(return_value=plistlib.dumps(dict(MountPoint=str(mount), VolumeUUID="one")))
+    monkeypatch.setattr(loc.subprocess, "check_output", proc)
+    jobs.create_job(request(videoId="v"), job_id="bench", source=source.snapshot_for(None, "v"))
+    loc._volumes.clear()
+    proc.reset_mock()
+    for _ in range(50):
+        assert jobs.storage.trusted_job_root("bench") == mount / "bench"
+    assert proc.call_count == 1 and proc.call_args.kwargs["timeout"] >= 30
+    now = 60
+    jobs.storage.trusted_job_root("bench")
+    assert proc.call_count == 2
+    device = 2
+    proc.return_value = plistlib.dumps(dict(MountPoint=str(mount), VolumeUUID="other"))
+    for _ in range(2):
+        with pytest.raises(loc.LocationUnavailable) as error:
+            jobs.storage.trusted_job_root("bench")
+        assert error.value.code == "location_unavailable"
+    assert proc.call_count == 3
+    assert any(k[1] == "bench" for k in loc._jobs)
+    assert jobs.control_plane.delete("bench")
+    assert not any(k[1] == "bench" for k in loc._jobs)
+    assert jobs.storage.trusted_job_root("bench") is None
+    device = 3
+    proc.return_value = plistlib.dumps({})
+    with pytest.raises(loc.LocationUnavailable):
+        loc.volume_identity(mount)
+    proc.side_effect = TimeoutError()
+    with pytest.raises(loc.LocationUnavailable):
+        loc.volume_identity(mount)
+
+
+@pytest.mark.parametrize("case", ["ok", "gate", "error", "track", "take"])
+def test_stop_before_final_snapshot(api, registered, jobs, tmp_path, monkeypatch, case):
+    from datetime import datetime, UTC
+    from contextlib import nullcontext
+    from app.camera import session_service as service
+    from app.core import config
+    from app.services import mock_analysis
+    from app.camera.models import RecordingSession
+
+    db, take, data = registered
+    data.clear()
+    data.update(session_id="s", session_dir=str(tmp_path))
+    monkeypatch.setattr(source, "registry", lambda db_arg=None: nullcontext(db))
+    monkeypatch.setattr(config, "get_settings", lambda: jobs.storage.settings.model_copy(update={"rally_context_enabled": case == "gate"}))
+    monkeypatch.setattr(source.video_service, "register_recording", lambda **kw: "v")
+    monkeypatch.setattr(jobs.storage, "settings", jobs.storage.settings.model_copy(update={"recordings_dir": tmp_path}))
+    if case == "track":
+        db.query.return_value.filter_by.return_value.__iter__.return_value = [SimpleNamespace(slot="cam_1", video_id="wrong")]
+    if case == "take":
+        take.source_session_id = "other"
+    session = RecordingSession(
+        session_id="s", camera_id="c", court_name="court", match_format="doubles",
+        camera_angle="baseline", fps=30, resolution="HD", auto_analyze_after_stop=True,
+        started_at=datetime.now(UTC), status="recording", capture_take_id="t", session_dir=str(tmp_path),
+    )
+    monkeypatch.setitem(service.SESSIONS, "s", session)
+    recorder = MagicMock()
+    svc = service.SessionService(storage=jobs.storage, recorder_factory=lambda: recorder)
+    monkeypatch.setattr(svc, "_session_path", lambda _: tmp_path / "session.json")
+    monkeypatch.setattr(svc, "_output_path", lambda *args: tmp_path / "metadata/recording_session.json")
+    monkeypatch.setattr(svc, "_finalize_capture_take_on_stop", MagicMock())
+    write = MagicMock()
+    monkeypatch.setattr(service, "write_capture_metadata", write)
+    svc._persist(session)
+    create = mock_analysis.create_analysis_job
+    def intercept(*args, **kwargs):
+        recorder.stop.assert_called_once()
+        assert service.SESSIONS["s"].video_id is None
+        assert json.loads(svc._session_path("s").read_text())["status"] == "recording"
+        if case == "error":
+            raise RuntimeError("test")
+        return create(*args, **kwargs)
+    spy = MagicMock(side_effect=intercept)
+    monkeypatch.setattr(mock_analysis, "create_analysis_job", spy)
+    result = svc.stop_session("s")
+    assert spy.call_count == int(case != "gate")
+    assert result.status == "completed" and result.video_id == "v"
+    assert json.loads(svc._session_path("s").read_text()) == result.model_dump(mode="json")
+    write.assert_called_once()
+    if case == "ok":
+        job = jobs.get(result.auto_analysis_job_id)
+        assert job.metadata.recording_session_id == "s"
+        assert job.recordingSourceSnapshot.provenance == "verified_internal"
+        assert job.recordingSourceSnapshot.declaredBy == "session_stop"
+        assert job.trustedArtifactLocation.storageId == "take:t"
+    else:
+        assert result.auto_analysis_job_id is None and not jobs.list()
+
+
+def test_no_http_trust(api, jobs, monkeypatch):
+    import inspect
+    from app.services.mock_analysis import create_analysis_job
+    assert inspect.signature(create_analysis_job).parameters["trusted_source"].kind == inspect.Parameter.KEYWORD_ONLY
+    from fastapi.testclient import TestClient
+    from app.main import app
+    monkeypatch.setenv("PICKLEBALL_LOCAL_DOCS", "1")
+    docs = TestClient(app, base_url="http://127.0.0.1", client=("127.0.0.1", 50000)).get("/openapi.json")
+    assert docs.status_code == 200
+    schema = docs.text
+    assert "trusted_source" not in schema and "TrustedRecordingSource" not in schema
+    forged = dict(trusted=True, trusted_source={}, recordingSourceSnapshot={"kind": "recording"},
+                  trustedArtifactLocation={}, sourceStatus="verified_recording", sourceAssetRef={"sourceId": "s"})
+    payload = request(videoId="other", recording_session_id="s", useRallyContext=False, meta={"session_dir": "/private/fake"}).model_dump()
+    payload.update(forged)
+    payload["metadata"].update(forged)
+    response = api.post("/api/analysis/jobs?trusted=true", headers={"trusted": "true"}, json=payload)
+    assert response.status_code == 409 and not jobs.list()
+    payload["videoId"] = "v"
+    response = api.post("/api/analysis/jobs", json=payload)
+    assert response.status_code == 200
+    job = jobs.get(response.json()["id"])
+    assert job.recordingSourceSnapshot.provenance == "verified_declared"
+    assert job.trustedArtifactLocation.storageId == "take:t"
+
+
+def test_slot_contract(api, jobs, registered):
+    for slot, status in [(None, 200), ("cam_2", 200), ("cam_1", 409), ("bad", 422)]:
+        body = request(videoId="v", recording_session_id="s", useRallyContext=False).model_dump(exclude_none=True)
+        if slot:
+            body["camera_slot"] = slot
+        response = api.post("/api/analysis/jobs", json=body)
+        assert response.status_code == status
+        if status == 200:
+            job = jobs.get(response.json()["id"])
+            assert job.metadata.camera_slot == slot
+            assert job.recordingSourceSnapshot.cameraSlot == "cam_2"
+    take, data = registered[1:]
+    take.session_dir = None
+    data.clear()
+    data.update(video_id="v")
+    payload = request(videoId="v", recording_session_id="s", useRallyContext=False, requestNewVersion=True)
+    response = api.post("/api/analysis/jobs", json=payload.model_dump())
+    assert jobs.get(response.json()["id"]).recordingSourceSnapshot.cameraSlot is None
+
+
+@pytest.mark.parametrize("change", ["videoId", "cameraId"])
+def test_second_view_identity(registered, jobs, monkeypatch, change):
+    from contextlib import nullcontext
+    from app.services import multiview_coordinator as mc
+    from test_multiview_orchestration import make_multiview_payload
+
+    db, take, data = registered
+    take.session_dir = None
+    data.clear()
+    data.update(registered_video_ids={"cam_1": "v1", "cam_2": "v2"},
+                camera_slots={"cam_1": {"camera_id": "a"}, "cam_2": {"camera_id": "b"}})
+    monkeypatch.setattr(source, "read_session", lambda _: ("sync_recording", data))
+    monkeypatch.setattr(source, "registry", lambda: nullcontext(db))
+    monkeypatch.setattr(mc, "preflight_multiview", lambda *a, **kw: mc.PreflightResult(ok=True, issues=[]))
+    monkeypatch.setattr(mc, "_check_capture_take_dir", lambda _: str(jobs.storage.outputs_dir))
+    payload = make_multiview_payload("t")
+    a, b = payload.multiview.views
+    a.cameraId, b.cameraId = "a", "b"
+    with pytest.raises(AnalysisRuntimeError):
+        source.verify_parent(payload.model_copy(update={"camera_slot": "cam_2"}), a)
+    with pytest.raises(AnalysisRuntimeError):
+        source.verify_parent(payload, b)
+    coord = mc.MultiViewAnalysisCoordinator(jobs, jobs.storage)
+    parent = coord.create_multiview_job(payload)
+    assert parent.recordingSourceSnapshot.viewBindings == (("v1", "cam_1", "a"), ("v2", "cam_2", "b"))
+    assert coord.create_multiview_job(payload).id == parent.id
+    assert source.child_source(parent, b).videoId == "v2"
+    setattr(b, change, "changed")
+    with pytest.raises(AnalysisRuntimeError):
+        source.child_source(parent, b)
+    with pytest.raises(AnalysisRuntimeError):
+        source.verify_parent(payload, a)
+    data["registered_video_ids"]["cam_2"] = b.videoId
+    data["camera_slots"]["cam_2"]["camera_id"] = b.cameraId
+    # 强制同签名候选，确保计算签名差异不会掩盖业务身份错误。
+    monkeypatch.setattr(jobs, "find_all_by_signature", lambda *_: [parent])
+    second = coord.create_multiview_job(payload)
+    assert second.id != parent.id and second.previousJobId is None
+    assert (b.videoId, "cam_2", b.cameraId) in second.recordingSourceSnapshot.viewBindings
+
+
+def test_bound_camera_and_scene(registered):
+    from app.analysis_runtime.web_sources import verified_metadata
+    from app.services.multiview_coordinator import validate_scene_view_provenance
+    db, take, data = registered
+    take.session_dir = None
+    data.update(registered_video_ids={"cam_1": "a", "cam_2": "b"},
+                camera_slots={"cam_1": {"camera_id": "A"}, "cam_2": {"camera_id": "B"}})
+    views = [SimpleNamespace(video_id=v, view_id=k, camera_id=v.upper(), image_width=None, image_height=None)
+             for k, v in data["registered_video_ids"].items()]
+    meta = request(meta={"capture_take_id": "t"}).metadata
+    binding = SimpleNamespace(take_id="t")
+    assert verified_metadata(meta, views, binding, db=db).recording_session_id == "s"
+    scene = SimpleNamespace(capture_take_id="t", status="ready", views=views)
+    inputs = [SimpleNamespace(videoId=v.video_id, cameraId=v.camera_id, viewId=v.view_id) for v in views]
+    assert not validate_scene_view_provenance(scene, "t", inputs)
+    views[1].camera_id = "A"
+    assert validate_scene_view_provenance(scene, "t", inputs)
+    with pytest.raises(AnalysisRuntimeError):
+        verified_metadata(meta, views, binding, db=db)
+
+
+def test_windows_volume_identity(jobs, monkeypatch):
+    from app.services import job_artifact_location as loc
+
+    monkeypatch.setattr(loc, "sys", SimpleNamespace(platform="win32"))
+    monkeypatch.setattr(loc, "_volumes", {})
+    monkeypatch.setattr(Path, "is_mount", lambda p: pytest.fail("WindowsPath.is_mount"))
+    now = 0
+    monkeypatch.setattr(loc, "time", SimpleNamespace(monotonic=lambda: now))
+    guid = "\\\\?\\Volume{12345678-abcd-1234-5678-123456789abc}\\"
+    mount = "D:\\data\\"
+    calls = []
+
+    def query(function, value):
+        calls.append(function)
+        if function == "GetVolumePathNameW":
+            return mount
+        assert function == "GetVolumeNameForVolumeMountPointW" and value == mount
+        return guid
+
+    monkeypatch.setattr(loc, "_windows_volume_query", query)
+    jobs.create_job(request(videoId="v"), job_id="win", source=source.snapshot_for(None, "v"))
+    assert jobs.control_plane.get("win")["trustedArtifactLocation"]["volumeId"] == "guid:" + guid
+    assert jobs.storage.trusted_job_root("win") == jobs.storage.outputs_dir.resolve() / "win"
+    assert calls.count("GetVolumePathNameW") >= 2
+    assert calls.count("GetVolumeNameForVolumeMountPointW") == 1
+    now = 60
+    guid = guid.replace("abcd", "aaaa")
+    with pytest.raises(loc.LocationUnavailable):
+        jobs.storage.trusted_job_root("win")
+    assert calls.count("GetVolumeNameForVolumeMountPointW") == 2
+    for name in ("job:stream", "NUL", "job.", "job "):
+        with pytest.raises(loc.LocationUnavailable):
+            loc.namespace(jobs.storage, name, source.snapshot_for(None, "v"))
+        with pytest.raises(AnalysisRuntimeError):
+            source.read_session(name)
+
+
+@pytest.mark.parametrize("reply", [OSError(), "", "D:\\", "not-a-guid"])
+def test_windows_missing_guid(tmp_path, monkeypatch, reply):
+    from app.services import job_artifact_location as loc
+
+    monkeypatch.setattr(loc, "sys", SimpleNamespace(platform="win32"))
+    monkeypatch.setattr(loc, "_volumes", {})
+    monkeypatch.setattr(Path, "is_mount", lambda p: pytest.fail("WindowsPath.is_mount"))
+    monkeypatch.setattr(loc, "_windows_volume_query", MagicMock(side_effect=["D:\\", reply]))
+    with pytest.raises(loc.LocationUnavailable) as error:
+        loc.volume_identity(tmp_path)
+    assert error.value.code == "location_unavailable"
+    assert not loc._volumes
+
+
+def test_windows_kernel_calls(monkeypatch, tmp_path):
+    from app.services import job_artifact_location as loc
+
+    kernel = MagicMock()
+    monkeypatch.setattr(loc.ctypes, "WinDLL", MagicMock(return_value=kernel), raising=False)
+    monkeypatch.setattr(loc, "sys", SimpleNamespace(platform="win32"))
+    monkeypatch.setattr(loc, "_volumes", {})
+    monkeypatch.setattr(Path, "is_mount", lambda p: pytest.fail("WindowsPath.is_mount"))
+    mount = "C:\\"
+    guid = "\\\\?\\Volume{01234567-89ab-cdef-0123-456789abcdef}\\"
+
+    def write_root(value, output, size):
+        assert value == str(tmp_path) and len(output) == size
+        output.value = mount
+        return True
+
+    def write_guid(value, output, size):
+        assert value == mount and size > len(guid)
+        output.value = guid
+        return True
+
+    kernel.GetVolumePathNameW.side_effect = write_root
+    kernel.GetVolumeNameForVolumeMountPointW.side_effect = write_guid
+    assert loc.volume_identity(tmp_path) == "guid:" + guid
+    kernel.GetVolumePathNameW.side_effect = None
+    kernel.GetVolumePathNameW.return_value = False
+    with pytest.raises(loc.LocationUnavailable):
+        loc.volume_identity(tmp_path)

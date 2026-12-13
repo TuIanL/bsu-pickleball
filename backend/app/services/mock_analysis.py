@@ -22,6 +22,8 @@ from uuid import uuid4
 
 from fastapi import BackgroundTasks
 
+from app.services.recording_source_service import TrustedRecordingSource
+
 from app.services.analysis_job_record import AnalysisJobRecord, decode_record, record_payload
 from app.schemas.analysis import (
     ANALYSIS_ERROR_CODES,
@@ -237,6 +239,7 @@ def create_analysis_job(
     payload: AnalysisJobCreate,
     background_tasks: BackgroundTasks | None = None,
     db: Session | None = None,
+    *, trusted_source: TrustedRecordingSource | None = None,
 ) -> AnalysisJobSummary:
     # 创建分析任务的主函数。根据是否有 videoId 分两种大情况：
     #   - 有 videoId：进入"真实分析"流程（可能排队/后台跑）；
@@ -280,8 +283,8 @@ def create_analysis_job(
             _WORKER.notify()
         return parent
 
-    payload, registration = verify_single(payload, db)
-    source = snapshot_for(registration, payload.videoId)
+    payload, registration = verify_single(payload, db, trusted_source=trusted_source)
+    source = snapshot_for(registration, payload.videoId, declared_by="session_stop" if trusted_source else "web")
     if payload.videoId:
         if registration is None and video_service.get_video(payload.videoId) is None:
             # 视频找不到 → 直接创建一个失败任务（带清晰错误信息）

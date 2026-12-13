@@ -99,12 +99,13 @@ export function LibraryPage({ onNavigate }: LibraryPageProps) {
           next.push(item);
           continue;
         }
-        if (!ACTIVE_STATUSES.includes(snap.status)) {
+        const matches = snap.sourceAssetRef?.kind === item.ref.kind && snap.sourceAssetRef.sourceId === item.ref.sourceId;
+        if (!matches || !ACTIVE_STATUSES.includes(snap.status)) {
           unwatchAnalysisJob(item.activeAnalysisJobId, true);
           watchedRef.current.delete(item.activeAnalysisJobId);
           void reconcileItem(item.ref);
         }
-        next.push({ ...item, analysisProgress: snap.progress, analysisStage: snap.stage });
+        next.push(matches ? { ...item, analysisProgress: snap.progress, analysisStage: snap.stage } : { ...item, activeAnalysisJobId: undefined, analysisProgress: undefined, analysisStage: undefined });
       }
       setItems(next);
     });

@@ -1,3 +1,4 @@
+import { resolveLibraryRefFromAnalysisJob } from "../app/navigationContext";
 import { demoAnalysisReport } from "../data/demoData";
 import type { ModularRunManifest } from "../types/report";
 import type {
@@ -146,6 +147,8 @@ export interface VidatImportPreview {
 }
 
 export interface AnalysisApiErrorInfo {
+  errorCode?: string;
+  errorDetails?: unknown;
   backendDetail?: string;
   causeMessage?: string;
   isNetworkError: boolean;
@@ -157,6 +160,8 @@ export interface AnalysisApiErrorInfo {
 }
 
 export class AnalysisApiError extends Error {
+  readonly errorCode?: string;
+  readonly errorDetails?: unknown;
   readonly backendDetail?: string;
   readonly causeMessage?: string;
   readonly isNetworkError: boolean;
@@ -169,6 +174,8 @@ export class AnalysisApiError extends Error {
     super(info.message);
     this.name = "AnalysisApiError";
     this.backendDetail = info.backendDetail;
+    this.errorCode = info.errorCode;
+    this.errorDetails = info.errorDetails;
     this.causeMessage = info.causeMessage;
     this.isNetworkError = info.isNetworkError;
     this.path = info.path;
@@ -191,35 +198,16 @@ interface DemoFallbackOptions {
   useDemoFallback?: boolean;
 }
 
-type LegacyAnalysisJobSummary = AnalysisJobSummary & {
-  recording_session_id?: string;
-  camera_slot?: "cam_1" | "cam_2";
-  metadata: AnalysisUploadMetadata & {
-    recordingSessionId?: string;
-    cameraSlot?: "cam_1" | "cam_2";
-  };
-};
-
 export function normalizeAnalysisJobSummary(job: AnalysisJobSummary): AnalysisJobSummary {
-  const raw = job as LegacyAnalysisJobSummary;
-  const recordingSessionId = job.recordingSessionId
-    ?? raw.recording_session_id
-    ?? job.metadata.recording_session_id
-    ?? raw.metadata.recordingSessionId;
-  const cameraSlot = job.cameraSlot
-    ?? raw.camera_slot
-    ?? job.metadata.camera_slot
-    ?? raw.metadata.cameraSlot;
-
+  const ref = resolveLibraryRefFromAnalysisJob(job);
+  const valid = ref !== null || job.sourceAssetRef === null;
+  const recording = valid && job.sourceStatus === "verified_recording";
   return {
     ...job,
-    recordingSessionId,
-    cameraSlot,
-    metadata: {
-      ...job.metadata,
-      recording_session_id: job.metadata.recording_session_id ?? recordingSessionId,
-      camera_slot: job.metadata.camera_slot ?? cameraSlot,
-    },
+    sourceStatus: recording || (valid && job.sourceStatus === "upload") ? job.sourceStatus : "unknown",
+    sourceAssetRef: ref,
+    recordingSessionId: recording ? job.recordingSessionId ?? undefined : undefined,
+    cameraSlot: recording ? job.cameraSlot ?? undefined : undefined,
     viewRuns: job.viewRuns && Object.keys(job.viewRuns).length > 0 ? job.viewRuns : undefined,
   };
 }
@@ -398,8 +386,6 @@ function buildMockJob(metadata: AnalysisUploadMetadata): StoredJob {
     stages: buildStages("report"),
     reportId,
     analysisMode: "demo",
-    recordingSessionId: metadata.recording_session_id,
-    cameraSlot: metadata.camera_slot,
   };
 
   const report: AnalysisReport = {
@@ -426,7 +412,7 @@ function buildMockJob(metadata: AnalysisUploadMetadata): StoredJob {
     },
   };
 
-  return { summary, report };
+  return { summary: normalizeAnalysisJobSummary(summary), report };
 }
 
 function toApiUrl(path: string): string {
@@ -472,38 +458,34 @@ function stringifyBackendDetail(detail: unknown): string | undefined {
   return String(detail);
 }
 
-async function parseErrorBody(response: Response): Promise<string | undefined> {
-  const contentType = response.headers.get("content-type") ?? "";
+export function ownershipErrorMessage(error: unknown): string | undefined {
+  if (isAnalysisApiError(error) && error.errorCode === "source_ownership_mismatch") {
+    return "分析请求与录制来源不一致，请从录制页重新发起。";
+  }
+}
 
+async function parseErrorBody(response: Response): Promise<Pick<AnalysisApiErrorInfo, "backendDetail" | "errorCode" | "errorDetails">> {
   try {
-    if (contentType.includes("application/json")) {
-      const payload = (await response.json()) as { detail?: unknown; message?: unknown; error?: unknown };
-      if (
-        payload
-        && typeof payload === "object"
-        && "code" in payload
-      ) {
-        return JSON.stringify(payload);
-      }
-      return (
-        stringifyBackendDetail(payload.detail) ??
-        stringifyBackendDetail(payload.message) ??
-        stringifyBackendDetail(payload.error) ??
-        stringifyBackendDetail(payload)
-      );
+    if (!response.headers.get("content-type")?.includes("json")) {
+      return { backendDetail: (await response.text()).trim() || undefined };
     }
-
-    const text = await response.text();
-    return text.trim() || undefined;
+    const payload = await response.json();
+    const body = payload?.code ? payload : payload?.detail ?? payload?.message ?? payload?.error ?? payload;
+    return {
+      backendDetail: stringifyBackendDetail(body),
+      errorCode: typeof body?.code === "string" ? body.code : undefined,
+      errorDetails: body?.details,
+    };
   } catch {
-    return undefined;
+    return {};
   }
 }
 
 async function throwResponseError(path: string, url: string, response: Response): Promise<never> {
-  const backendDetail = await parseErrorBody(response);
+  const info = await parseErrorBody(response);
+  const { backendDetail } = info;
   throw new AnalysisApiError({
-    backendDetail,
+    ...info,
     isNetworkError: false,
     message: backendDetail
       ? `Analysis API ${response.status} ${response.statusText}: ${backendDetail}`
@@ -749,7 +731,7 @@ export async function createAnalysisJob(request: AnalysisJobRequest): Promise<An
     rememberAnalysisJob(job);
     return job;
   } catch (error) {
-    if (request.videoId || request.useDemoFallback !== true) {
+    if (request.videoId || request.recordingSessionId || request.metadata.recording_session_id || request.metadata.capture_take_id || request.useDemoFallback !== true) {
       throw error;
     }
 

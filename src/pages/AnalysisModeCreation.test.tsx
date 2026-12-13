@@ -70,3 +70,16 @@ describe("three frontend module entry points", () => {
     expect(back.searchParams.get("analysisMode")).toBe("ball"); expect(back.searchParams.get("return")).toBe("/library/sync_recording/sync-1");
   });
 });
+
+it.each([400, 409])("单摄创建页按来源冲突码引导重新发起 %i", async status => {
+  const { AnalysisApiError } = await import("../services/analysisClient");
+  api.createModuleJob.mockRejectedValue(new AnalysisApiError({
+    message: "failed", path: "/jobs", url: "/jobs", isNetworkError: false, status, errorCode: "source_ownership_mismatch",
+  }));
+  window.history.replaceState({}, "", "/analysis/new?videoId=video-1&sessionId=rec-1");
+  const navigate = vi.fn();
+  render(<NewAnalysisPage onNavigate={navigate} />);
+  await create();
+  expect(await screen.findByText(/请从录制页重新发起/)).toBeInTheDocument();
+  expect(navigate).not.toHaveBeenCalled();
+});

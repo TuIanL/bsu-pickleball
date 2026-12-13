@@ -1,3 +1,4 @@
+import { ownershipErrorMessage } from "../services/analysisClient";
 import { AnalysisModeSelector } from "../components/analysis/AnalysisModeSelector";
 import { ModularAnalysisCreator } from "../components/analysis/ModularAnalysisCreator";
 import { readAnalysisMode } from "../services/analysisModeConfig";
@@ -769,7 +770,7 @@ export function MultiViewAnalysisSetupPage({ captureTakeId, routeSessionId, retu
       // 就地高亮顶部状态条，不再把用户弹回一个已不存在的「素材检查」步骤。
       setSubmitError({
         title: "双摄分析启动失败",
-        body: message,
+        body: ownershipErrorMessage(err) ?? message,
       });
     } finally {
       setIsSubmitting(false);
@@ -1176,7 +1177,7 @@ export function MultiViewAnalysisSetupPage({ captureTakeId, routeSessionId, retu
             </div>
           </div>
         )}
-        </> : <ModularAnalysisCreator key={captureTakeId} mode={creationMode} sourceKey={captureTakeId}
+        </> : <ModularAnalysisCreator recordingKind="sync_recording" key={captureTakeId} mode={creationMode} sourceKey={captureTakeId}
           sourceReady={videosReady} prepare={() => prepareModuleTake(captureTakeId)}
           metadata={{ fileName: `${captureTakeId}.mp4`, matchTitle: session.court_name || "双摄专项分析", venue: session.court_name || "未知球场",
             matchDate: session.started_at?.slice(0, 10) ?? new Date().toISOString().slice(0, 10),

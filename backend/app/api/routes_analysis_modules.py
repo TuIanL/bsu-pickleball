@@ -4,6 +4,7 @@ from __future__ import annotations
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.orm import Session
 from app.database import get_db
+from app.api.analysis_projection import AnalysisRoute, PublicJob, PublicManifest, public_job, public_json
 from pydantic import BaseModel, Field
 
 from app.analysis_runtime.contracts import AnalysisRequest
@@ -11,7 +12,7 @@ from app.analysis_runtime.hashing import AnalysisRuntimeError
 from app.analysis_runtime.registry import builtin_registry
 from app.analysis_runtime.service import artifact_store, inspect_run, planner, resume
 
-router = APIRouter(prefix="/api/analysis", tags=["analysis-modules"])
+router = APIRouter(prefix="/api/analysis", tags=["analysis-modules"], route_class=AnalysisRoute)
 
 
 def jobs():
@@ -21,7 +22,6 @@ def jobs():
 
 
 def public(value):
-    from app.services.analysis_run_trace import redact_public_strings
     # 公共入口不包含内部异常原文/栈，即使其中没有文件路径。
     def scrub(item):
         if isinstance(item, list):
@@ -29,7 +29,7 @@ def public(value):
         if isinstance(item, dict):
             return {k: scrub(v) for k, v in item.items() if k not in {"internal_message", "diagnostics", "internalErrorMessage", "media_path", "timing_path", "sidecar_path"}}
         return item
-    return redact_public_strings(scrub(value))
+    return public_json(scrub(value))
 
 
 def runtime_error(exc):
@@ -93,22 +93,23 @@ def preview(request: AnalysisRequest, db: Session = Depends(get_db)):
         raise runtime_error(exc) from exc
 
 
-@router.get("/jobs/{job_id}/manifest")
+@router.get("/jobs/{job_id}/manifest", response_model=PublicManifest)
 def read_manifest(job_id: str):
     try:
-        return public(inspect_run(jobs(), job_id))
+        data = inspect_run(jobs(), job_id)
+        return public(data)
     except AnalysisRuntimeError as exc:
         raise HTTPException(404, detail={"code": exc.code, "message": "Module manifest not found"}) from exc
 
 
-@router.post("/jobs/{job_id}/resume")
+@router.post("/jobs/{job_id}/resume", response_model=PublicJob)
 def resume_module(job_id: str):
     try:
         result = resume(jobs(), job_id)
         from app.services import mock_analysis
         if mock_analysis._WORKER is not None:
             mock_analysis._WORKER.notify()
-        return public(result.model_dump(mode="json"))
+        return public_job(result)
     except AnalysisRuntimeError as exc:
         raise runtime_error(exc) from exc
 

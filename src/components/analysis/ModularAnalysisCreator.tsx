@@ -5,6 +5,7 @@ import { useModularAnalysisCreation } from "../../hooks/useModularAnalysisCreati
 import { AnalysisPlanPreview } from "./AnalysisPlanPreview";
 
 export function ModularAnalysisCreator(props: {
+  recordingKind?: "recording" | "sync_recording";
   mode: AnalysisCreationMode; sourceKey: string; prepare: () => Promise<PreparedModuleSources>;
   metadata: AnalysisUploadMetadata; onCreated: (job: AnalysisJobSummary, sources: PreparedModuleSources) => void;
   onOpenSync?: (returnPath: string) => void; sourceReady?: boolean;
@@ -47,6 +48,6 @@ export function ModularAnalysisCreator(props: {
     {props.sourceReady === false ? <p className="mt-2 text-sm">请先选择可用视频。</p> : null}
     {props.onOpenSync ? <button className="quiet-button mt-3" type="button" disabled={busy} onClick={() => props.onOpenSync!(moduleDraftReturn(props.mode, draft))}>打开同步工作台</button> : null}
     {flow.plan ? <AnalysisPlanPreview plan={flow.plan} /> : null}
-    {flow.uncertain ? <div className="mt-4"><button className="quiet-button" type="button" disabled={busy} onClick={() => void flow.checkHistory()}>核对任务历史</button><p className="mt-2 text-sm">核对同一计划的任务时间，确认已创建任务后可直接打开。</p>{flow.history.map((job) => <button className="quiet-button mt-2 block" type="button" key={job.id} onClick={() => flow.openHistoryJob(job)}>{job.id} · {job.createdAt} · 打开任务</button>)}</div> : null}
+    {flow.uncertain ? <div className="mt-4"><button className="quiet-button" type="button" disabled={busy} onClick={() => void flow.checkHistory()}>核对任务历史</button><p className="mt-2 text-sm">核对本素材同一计划的任务时间，确认已创建任务后可直接打开。</p>{flow.history.map((job) => <button className="quiet-button mt-2 block" type="button" key={job.id} onClick={() => flow.openHistoryJob(job)}>{job.id} · {job.createdAt} · 打开任务</button>)}</div> : null}
   </section>;
 }

@@ -228,6 +228,7 @@ describe("LibraryItemWorkspace 分析入口", () => {
     expect(getAnalysisResult).not.toHaveBeenCalled();
     expect(onNavigate).toHaveBeenCalledWith(expect.stringContaining("view=analysis&t=7&foo=bar"), { replace: true });
     expect(onNavigate.mock.calls.flat().join(" ")).not.toContain("analysisJob=foreign");
+    expect(screen.getByText(/无法确认属于此素材/)).toBeTruthy();
   });
 
   it("四个结果 Content 与 Tab 跳转始终绑定同一个显式历史 Job", async () => {

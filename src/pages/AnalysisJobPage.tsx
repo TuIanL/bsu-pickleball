@@ -67,9 +67,10 @@ export function AnalysisJobPage({ jobId, returnParam, onNavigate }: { jobId: str
 
   const taskContext = taskContextForJob(job);
   const origin = resolveAnalysisFlowOrigin(returnParam, taskContext);
-  const libraryOrigin = origin.kind === "library" ? origin : null;
+  const asset = resolveLibraryRefFromAnalysisJob(job);
+  const libraryOrigin = origin.kind === "library" && asset?.kind === origin.itemKind && asset.sourceId === origin.sourceId ? origin : null;
   const isLibraryOrigin = libraryOrigin !== null;
-  const captureOrigin = origin.kind === "capture" ? origin : null;
+  const captureOrigin = origin.kind === "capture" && asset && asset.kind !== "upload" ? origin : null;
   const isCaptureOrigin = captureOrigin !== null;
 
   const backPath: NavigatePath =

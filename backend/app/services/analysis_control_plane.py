@@ -272,6 +272,8 @@ class AnalysisControlPlane:
             connection.execute("BEGIN IMMEDIATE")
             cursor = connection.execute("DELETE FROM analysis_jobs WHERE job_id = ?", (job_id,))
             connection.execute("COMMIT")
+            from app.services.job_artifact_location import invalidate_job
+            invalidate_job(job_id)
             return cursor.rowcount == 1
 
     def legacy_import_complete(self) -> bool:

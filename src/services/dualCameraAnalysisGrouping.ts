@@ -1,3 +1,4 @@
+import { resolveLibraryRefFromAnalysisJob } from "../app/navigationContext";
 import type { AnalysisJobSummary, SyncRecordingSession } from "../types/report";
 
 export type DualCameraTaskSlot = "cam_1" | "cam_2";
@@ -43,52 +44,41 @@ function buildTaskGroup(jobs: AnalysisJobSummary[]): DualCameraTaskGroup {
   };
 }
 
-/**
- * Matches the same ownership keys used by the recording-level delete endpoint.
- * The take id is intentionally a fallback, not a fuzzy video/name match.
- */
 export function isAnalysisJobForSyncRecording(
   job: AnalysisJobSummary,
   session: SyncRecordingSession,
 ): boolean {
-  const sessionId = firstNonEmpty(job.recordingSessionId, job.metadata?.recording_session_id);
-  if (sessionId === session.session_id) return true;
-
-  return Boolean(
-    session.capture_take_id
-    && job.metadata?.capture_take_id
-    && job.metadata.capture_take_id === session.capture_take_id,
-  );
+  const ref = resolveLibraryRefFromAnalysisJob(job);
+  return ref?.kind === "sync_recording" && ref.sourceId === session.session_id;
 }
 
 export function splitAnalysisJobsBySyncRecordings(
   jobs: AnalysisJobSummary[],
   sessions: SyncRecordingSession[],
-): { recordingDerivedJobs: AnalysisJobSummary[]; uploadJobs: AnalysisJobSummary[] } {
+) {
+  const otherJobs: AnalysisJobSummary[] = [];
   const recordingDerivedJobs: AnalysisJobSummary[] = [];
   const uploadJobs: AnalysisJobSummary[] = [];
 
   for (const job of jobs) {
     if (sessions.some((session) => isAnalysisJobForSyncRecording(job, session))) {
       recordingDerivedJobs.push(job);
-    } else {
+    } else if (resolveLibraryRefFromAnalysisJob(job)?.kind === "upload") {
       uploadJobs.push(job);
+    } else {
+      otherJobs.push(job);
     }
   }
 
-  return { recordingDerivedJobs, uploadJobs };
+  return { recordingDerivedJobs, uploadJobs, otherJobs };
 }
 
 export function getDualCameraTaskSlot(
   job: AnalysisJobSummary,
   session: SyncRecordingSession,
 ): DualCameraTaskSlot | null {
-  const explicitSlot = firstNonEmpty(job.cameraSlot, job.metadata?.camera_slot);
-  if (explicitSlot === "cam_1" || explicitSlot === "cam_2") return explicitSlot;
-
-  if (job.videoId && job.videoId === session.registered_video_ids?.cam_1) return "cam_1";
-  if (job.videoId && job.videoId === session.registered_video_ids?.cam_2) return "cam_2";
-  if (job.videoId && job.videoId === session.default_analysis_video_id) return "cam_1";
+  if (!isAnalysisJobForSyncRecording(job, session)) return null;
+  if (job.cameraSlot === "cam_1" || job.cameraSlot === "cam_2") return job.cameraSlot;
   return null;
 }
 
@@ -102,6 +92,7 @@ export function groupDualCameraAnalysisJobs(
   const unassigned: AnalysisJobSummary[] = [];
 
   for (const job of jobs) {
+    if (!isAnalysisJobForSyncRecording(job, session)) continue;
     // Parent classification wins even if legacy payloads carry a camera slot.
     if (job.analysisKind === "multiview") {
       multiview.push(job);

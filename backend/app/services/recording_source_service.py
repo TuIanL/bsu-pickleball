@@ -66,8 +66,11 @@ def resolve_recording_take(db, session_type, session_id) -> TakeResolution:
 
 
 def read_session(session_id):
+    from app.services.job_artifact_location import safe_windows_component
+
     # SyncRecordingService.get_session can repair the registry. Never invoke it here.
-    if not session_id or Path(session_id).name != session_id or session_id in (".", ".."):
+    if (not session_id or Path(session_id).name != session_id or session_id in (".", "..")
+            or not safe_windows_component(session_id)):
         raise missing()
     settings = get_settings()
     roots = {"recording": settings.resolved_recordings_dir,
@@ -119,7 +122,16 @@ class Registration:
     storage_root: str | None
 
 
-def registration(db, session_id, take_id, videos, slot=None):
+@dataclass(frozen=True)
+class TrustedRecordingSource:
+    session_id: str
+    video_id: str
+    capture_take_id: str | None
+    camera_slot: Literal["cam_1", "cam_2"] | None
+    issued_by: Literal["session_stop"]
+
+
+def registration(db, session_id, take_id, videos, slot=None, *, trusted_source=None):
     explicit = explicit_take(db, take_id) if take_id is not None else None
     if explicit:
         if session_id is not None and session_id != explicit.source_session_id:
@@ -128,9 +140,14 @@ def registration(db, session_id, take_id, videos, slot=None):
     if not session_id or not videos or not all(videos):
         raise required()
     found = read_session(session_id)
-    if not found and not explicit:
+    if not found and not explicit and trusted_source is None:
         raise missing()
-    kind, data = found or (str(explicit.source_session_type), {})
+    kind, data = found or (str(explicit.source_session_type) if explicit else "recording", {})
+    if trusted_source is not None:
+        if (kind != "recording" or trusted_source.issued_by != "session_stop"
+                or (session_id, videos, take_id, slot) != (trusted_source.session_id, [trusted_source.video_id],
+                                                         trusted_source.capture_take_id, trusted_source.camera_slot)):
+            raise mismatch()
     result = resolve_recording_take(db, kind, session_id)
     if result.state == "unavailable":
         raise unavailable()
@@ -146,7 +163,11 @@ def registration(db, session_id, take_id, videos, slot=None):
     slots = dict(data.get("registered_video_ids") or {})
     single = data.get("video_id")
     cameras = {k: v.get("camera_id") for k, v in (data.get("camera_slots") or {}).items()}
-    if take and take.session_dir:
+    pending = trusted_source is not None and not single and not slots
+    if pending:
+        # 停录时以本次登记为准，磁盘快照还没有 Video。根仍由 StorageService 校验。
+        single = trusted_source.video_id
+    if take and take.session_dir and not pending:
         root = Path(take.session_dir)
         if (not root.is_absolute() or not root.is_dir() or root.is_symlink() or ".." in root.parts
                 or (take.storage_root and not root.resolve().is_relative_to(Path(take.storage_root).resolve()))):
@@ -194,7 +215,7 @@ def registration(db, session_id, take_id, videos, slot=None):
             if cameras.get(p["slot"]) not in (None, p["camera_id"]):
                 raise mismatch()
             cameras[p["slot"]] = p["camera_id"]
-    if not found and not (take and take.session_dir):
+    if not pending and not found and not (take and take.session_dir):
         raise missing()
     if data.get("capture_take_id") not in (None, take.id if take else None):
         raise mismatch()
@@ -232,14 +253,14 @@ def normalize_request(payload):
     return payload.model_copy(update=dict(recording_session_id=sid, camera_slot=slot, videoId=video, metadata=metadata))
 
 
-def verify_single(payload, db=None):
+def verify_single(payload, db=None, *, trusted_source=None):
     payload = normalize_request(payload)
     meta = payload.metadata
-    if meta.capture_take_id is None and meta.recording_session_id is None:
+    if trusted_source is None and meta.capture_take_id is None and meta.recording_session_id is None:
         return payload, None
     with registry(db) as current:
         reg = registration(current, meta.recording_session_id, meta.capture_take_id, [payload.videoId],
-                           meta.camera_slot)
+                           meta.camera_slot, trusted_source=trusted_source)
     meta = meta.model_copy(update=dict(recording_session_id=reg.session_id, capture_take_id=reg.take_id))
     return payload.model_copy(update=dict(metadata=meta, recording_session_id=reg.session_id)), reg
 
@@ -266,7 +287,8 @@ def snapshot_for(reg, video_id, bindings=(), *, declared_by="web"):
     return RecordingSourceSnapshot.build(
         kind="recording", sessionType=reg.session_type, sessionId=reg.session_id, videoId=video_id,
         captureTakeId=reg.take_id, cameraSlot=matching[0] if len(matching) == 1 and not bindings else None,
-        viewBindings=bindings, provenance="verified_declared", declaredBy=declared_by,
+        viewBindings=bindings, declaredBy=declared_by,
+        provenance="verified_internal" if declared_by == "session_stop" else "verified_declared",
     )
 
 
@@ -274,7 +296,7 @@ def source_identity_equivalent(left, right):
     return bool(left and right and left.videoId and left.identity() == right.identity())
 
 
-def resolve_job_source(job, db=None):
+def resolve_job_source(job, db=None, *, canonicalize=True):
     """A failed historical check is local to this candidate. Never persist a repair."""
     if getattr(job, "invalidLineage", False):
         return None
@@ -295,7 +317,7 @@ def resolve_job_source(job, db=None):
                         return None
                 elif snapshot.viewBindings:
                     return None
-                elif snapshot.cameraSlot is None:
+                elif snapshot.cameraSlot is None and canonicalize:
                     # A previously unspecified slot may now be provable. Never
                     # rewrite the original fingerprint, or attach a later Take.
                     with registry(db) as current:
@@ -356,6 +378,8 @@ def registered_bindings(reg):
 
 
 def verify_parent(payload, reference):
+    if reference not in payload.multiview.views or payload.multiview.referenceViewId != reference.viewId:
+        raise mismatch()
     meta = payload.metadata
     consistent(payload.videoId, meta.videoId, reference.videoId)
     consistent(payload.camera_slot, meta.camera_slot, reference.viewId)

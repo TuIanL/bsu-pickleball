@@ -837,6 +837,9 @@ class SessionService:
         from app.schemas.analysis import AnalysisJobCreate, AnalysisUploadMetadata
         from app.services.mock_analysis import create_analysis_job
 
+        from app.services.recording_source_service import TrustedRecordingSource
+
+        trusted = TrustedRecordingSource(session.session_id, video_id, session.capture_take_id, None, "session_stop")
         # 组装分析任务需要的元数据
         metadata = AnalysisUploadMetadata(
             fileName=session.session_id + ".mp4",
@@ -848,6 +851,7 @@ class SessionService:
             cameraAngle=_map_camera_angle(session.camera_angle),
             athleteLabel="",
             level="",
+            recording_session_id=session.session_id,
             capture_take_id=session.capture_take_id,
             session_dir=session.session_dir,
         )
@@ -859,7 +863,8 @@ class SessionService:
                 videoId=video_id,
                 sourceFps=float(session.fps),
                 frameStride=1,
-            )
+            ),
+            trusted_source=trusted,
         )
 
         return job.id

@@ -1,11 +1,12 @@
 import { Camera, LayoutDashboard, Play, Trash2 } from "lucide-react";
-import type { RecordingSession } from "../../types/report";
+import type { AnalysisJobSummary, RecordingSession } from "../../types/report";
 import type { NavigateFn } from "../../app/navigationTypes";
-import { withTaskListContext } from "../../app/navigationContext";
+import { resolveLibraryRefFromAnalysisJob, withTaskListContext } from "../../app/navigationContext";
 import { deleteRecording } from "../../services/analysisClient";
 
 export function RecordingTaskCard({
   session,
+  jobs = [],
   onNavigate,
   onRefresh,
   onPlay,
@@ -14,6 +15,7 @@ export function RecordingTaskCard({
   onToggleSelect,
 }: {
   session: RecordingSession;
+  jobs?: AnalysisJobSummary[];
   onNavigate: NavigateFn;
   onRefresh: () => void;
   onPlay: (session: RecordingSession) => void;
@@ -22,7 +24,10 @@ export function RecordingTaskCard({
   onToggleSelect?: (sessionId: string) => void;
 }) {
   const isPlayable = session.status === "completed" && !!session.video_id;
-  const hasAnalysis = !!session.auto_analysis_job_id;
+  const hasAnalysis = jobs.some(job => {
+    const ref = resolveLibraryRefFromAnalysisJob(job);
+    return job.id === session.auto_analysis_job_id && ref?.kind === "recording" && ref.sourceId === session.session_id;
+  });
   const taskContext = { source: "recorded" as const, sessionId: session.session_id };
   const navigateWithTaskContext = (path: string) => onNavigate(withTaskListContext(path, taskContext));
 

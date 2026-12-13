@@ -1,3 +1,4 @@
+import { ownershipErrorMessage } from "../services/analysisClient";
 import { AnalysisModeSelector } from "../components/analysis/AnalysisModeSelector";
 import { ModularAnalysisCreator } from "../components/analysis/ModularAnalysisCreator";
 import { readAnalysisMode } from "../services/analysisModeConfig";
@@ -41,6 +42,7 @@ export function NewAnalysisPage({ onNavigate }: { onNavigate: NavigateFn }) {
   const returnTaskContext = taskContextFromLocation();
   const returnParam = new URLSearchParams(window.location.search).get("return");
   const videoIdParam = searchParams.get("videoId");
+  const recordingId = videoIdParam && !selectedFile ? searchParams.get("sessionId") ?? undefined : undefined;
   const sourceFpsParam = Number(searchParams.get("fps") ?? NaN);
 
   const [metadata, setMetadata] = useState({
@@ -159,6 +161,7 @@ export function NewAnalysisPage({ onNavigate }: { onNavigate: NavigateFn }) {
           fileSize: selectedFile?.size,
         },
         videoId,
+        recordingSessionId: videoId === videoIdParam ? recordingId : undefined,
         calibrationId,
         frameStride: 2,
         useDemoFallback: false,
@@ -172,6 +175,7 @@ export function NewAnalysisPage({ onNavigate }: { onNavigate: NavigateFn }) {
       // 有上游 `return` 则原样转发；fresh upload 无 return 时以稳定 videoId materialize Library return。
       const materializedReturn = returnParam
         ? returnParam
+        : recordingId ? `/library/recording/${encodeURIComponent(recordingId)}?view=overview`
         : videoId
           ? `/library/upload/${encodeURIComponent(videoId)}?view=overview`
           : null;
@@ -180,8 +184,9 @@ export function NewAnalysisPage({ onNavigate }: { onNavigate: NavigateFn }) {
         { replace: true },
       );
     } catch (error) {
+      const conflict = ownershipErrorMessage(error);
       setError(
-        errorToNotice(
+        conflict ? { title: "分析任务创建失败", body: conflict } : errorToNotice(
           "真实上传或分析任务创建失败",
           "请确认后端已启动、视频格式受支持，并重新检查四角标定。",
           error
@@ -441,9 +446,9 @@ export function NewAnalysisPage({ onNavigate }: { onNavigate: NavigateFn }) {
             sourceReady={Boolean(selectedFile || uploadedVideoId)}
             prepare={async () => prepareModuleVideo(await ensureUploadedVideo())}
             metadata={{ ...metadata, fileName: selectedFile?.name ?? `video-${videoIdParam}.mp4`, fileSize: selectedFile?.size,
-              recording_session_id: searchParams.get("sessionId") ?? undefined }}
+              recording_session_id: recordingId }}
             onCreated={(job, sources) => onNavigate(buildAnalysisProgressPath(job.id,
-              returnParam ?? `/library/${searchParams.get("sessionId") ? `recording/${encodeURIComponent(searchParams.get("sessionId")!)}` : `upload/${encodeURIComponent(sources.sources[0].video_id!)}`}?view=overview`), { replace: true })}
+              returnParam ?? `/library/${recordingId ? `recording/${encodeURIComponent(recordingId)}` : `upload/${encodeURIComponent(sources.sources[0].video_id!)}`}?view=overview`), { replace: true })}
           />}
 
           <div className="mt-6 flex flex-col gap-3 sm:flex-row">
