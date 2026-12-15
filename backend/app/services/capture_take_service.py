@@ -19,7 +19,8 @@ _ID_PREFIX = "ct"
 
 
 # 生成带前缀的唯一 ID（ct_ + 12 位随机十六进制）
-def _generate_id() -> str:
+def generate_capture_take_id() -> str:
+    """为录制或导入分配新的 CaptureTake ID。"""
     return f"{_ID_PREFIX}_{uuid4().hex[:12]}"
 
 
@@ -66,7 +67,7 @@ def create_capture_take(
 ) -> CaptureTake:
     now = datetime.now(UTC)
     take = CaptureTake(
-        id=_generate_id(),
+        id=generate_capture_take_id(),
         field_session_id=field_session_id,
         capture_mode=CaptureMode(capture_mode),
         source_session_type=SourceSessionType(source_session_type),
@@ -80,11 +81,16 @@ def create_capture_take(
     )
     db.add(take)
     db.flush()
+    _initialize_field_session_timeline(db, take)
+    return take
 
+
+def _initialize_field_session_timeline(db: Session, take: CaptureTake) -> None:
+    """沿用场次的展示模式和计分规则初始化 Take 时间线。"""
     # 根据场次的 match_format 设置计分模式
     from app.models.field_session import FieldSession
 
-    fs = db.query(FieldSession).filter(FieldSession.id == field_session_id).first()
+    fs = db.get(FieldSession, take.field_session_id)
     if fs:
         take.display_mode = getattr(fs, "display_mode", "standard")
     if fs and fs.match_format in ("singles", "doubles"):
@@ -97,6 +103,37 @@ def create_capture_take(
     initialize_capture_take_timeline(
         db, take, scoring_mode=scoring_mode, scoring_ruleset_version=scoring_ruleset_version
     )
+
+
+def create_prerecorded_take(
+    db: Session,
+    *,
+    take_id: str,
+    field_session_id: str,
+    import_key: str,
+    started_at: datetime,
+    ended_at: datetime,
+    duration_ms: int,
+    storage_root: str,
+    session_dir: str,
+) -> CaptureTake:
+    """使用预分配 ID 登记已完成的导入 Take，由调用方提交整个事务。"""
+    take = CaptureTake(
+        id=take_id,
+        field_session_id=field_session_id,
+        capture_mode=CaptureMode.dual,
+        source_session_type=SourceSessionType.prerecorded,
+        source_session_id=import_key,
+        status=CaptureTakeStatus.completed,
+        started_at=started_at,
+        ended_at=ended_at,
+        duration_ms=duration_ms,
+        storage_root=storage_root,
+        session_dir=session_dir,
+    )
+    db.add(take)
+    db.flush()
+    _initialize_field_session_timeline(db, take)
     return take
 
 
@@ -294,7 +331,7 @@ def adapt_from_recording_session(
         return existing
     now = datetime.now(UTC)
     take = CaptureTake(
-        id=_generate_id(),
+        id=generate_capture_take_id(),
         field_session_id=field_session_id,
         capture_mode=CaptureMode.single,
         source_session_type=SourceSessionType.recording,

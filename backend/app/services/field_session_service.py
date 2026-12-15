@@ -151,6 +151,59 @@ def archive_field_session(db: Session, field_session_id: str) -> FieldSession | 
     return _transition(db, field_session_id, FieldSessionStatus.archived)
 
 
+FIELD_SESSION_ORIGIN_CAPTURE = "capture"
+FIELD_SESSION_ORIGIN_PRERECORDED_IMPORT = "prerecorded_import"
+_PRERECORDED_SOURCE_TYPE = "prerecorded"
+
+
+def _source_type_value(value: object) -> str:
+    return str(getattr(value, "value", value))
+
+
+def field_session_origins(db: Session, field_session_ids: list[str]) -> dict[str, str]:
+    """派生场次来源：至少有一个 Take 且全部来自预录导入的场次为 prerecorded_import。
+
+    预录导入复用 FieldSession，但它不是一次现场采集任务；采集首页据此把导入场次隐藏。
+    没有 Take 的场次（例如刚创建的采集任务）按 capture 处理。
+    """
+    from app.models.capture_take import CaptureTake
+
+    ids = list(dict.fromkeys(field_session_ids))
+    if not ids:
+        return {}
+    source_types: dict[str, set[str]] = {}
+    rows = (
+        db.query(CaptureTake.field_session_id, CaptureTake.source_session_type)
+        .filter(CaptureTake.field_session_id.in_(ids))
+        .all()
+    )
+    for field_session_id, source_type in rows:
+        source_types.setdefault(field_session_id, set()).add(_source_type_value(source_type))
+    return {
+        field_session_id: (
+            FIELD_SESSION_ORIGIN_PRERECORDED_IMPORT
+            if source_types.get(field_session_id) == {_PRERECORDED_SOURCE_TYPE}
+            else FIELD_SESSION_ORIGIN_CAPTURE
+        )
+        for field_session_id in ids
+    }
+
+
+def field_session_has_prerecorded_takes(db: Session, field_session_id: str) -> bool:
+    """场次下是否有预录导入的 Take；这类素材只能从比赛库删除，以便同时清理受管副本。"""
+    from app.models.capture_take import CaptureTake, SourceSessionType
+
+    return (
+        db.query(CaptureTake.id)
+        .filter(
+            CaptureTake.field_session_id == field_session_id,
+            CaptureTake.source_session_type == SourceSessionType.prerecorded,
+        )
+        .first()
+        is not None
+    )
+
+
 def delete_field_session(db: Session, field_session_id: str, recording_count: int = 0) -> dict:
     fs = get_field_session(db, field_session_id)
     if fs is None:

@@ -24,7 +24,6 @@ import {
   getSyncAnchorDraft,
   getSyncAnchorExportUrl,
   getSyncAnchorStatus,
-  getSyncRecording,
   getVideoStreamUrl,
   getVideoTiming,
   isAnalysisApiError,
@@ -41,7 +40,8 @@ import {
   getTimingFrame,
   type CalibrationAnchor,
 } from "../services/syncCalibration";
-import type { CaptureTakeSummary, SyncRecordingSession } from "../types/report";
+import { getDualViewTakeSource, type DualViewTakeSource } from "../services/dualViewTakeSource";
+import type { CaptureTakeSummary } from "../types/report";
 import type { SyncAnchorDraftResponse, SyncAnchorStatus } from "../types/syncAnchors";
 
 type CameraSlot = "cam_1" | "cam_2";
@@ -240,7 +240,7 @@ function CameraVideoCard({
 
 export function SyncCalibrationWorkbenchPage({ captureTakeId, onNavigate, returnPath }: SyncCalibrationWorkbenchPageProps) {
   const [take, setTake] = useState<CaptureTakeSummary | null>(null);
-  const [session, setSession] = useState<SyncRecordingSession | null>(null);
+  const [session, setSession] = useState<DualViewTakeSource | null>(null);
   const [views, setViews] = useState<WorkbenchView[]>([]);
   const [anchors, setAnchors] = useState<CalibrationAnchor[]>([]);
   const [selectedSlot, setSelectedSlot] = useState<CameraSlot>("cam_1");
@@ -260,6 +260,7 @@ export function SyncCalibrationWorkbenchPage({ captureTakeId, onNavigate, return
   const [legacyImportAvailable, setLegacyImportAvailable] = useState(false);
   const videoRefs = useRef<Partial<Record<CameraSlot, HTMLVideoElement | null>>>({});
   const returnTo = returnPath ?? `/capture/takes/${captureTakeId}/analyze`;
+  const returnLabel = returnPath?.startsWith("/library/prerecorded/") ? "返回素材" : "返回双摄分析";
 
   const applyDraftResponse = useCallback((response: SyncAnchorDraftResponse) => {
     setAnchors(response.draft.anchors.map((anchor) => ({
@@ -287,7 +288,7 @@ export function SyncCalibrationWorkbenchPage({ captureTakeId, onNavigate, return
       setLoadError(null);
       try {
         const takeData = await getCaptureTake(captureTakeId);
-        const sessionData = await getSyncRecording(takeData.source_session_id);
+        const sessionData = await getDualViewTakeSource(takeData);
         const loadedViews = await Promise.all(SLOTS.map(async (slot): Promise<WorkbenchView> => {
           const videoId = sessionData.registered_video_ids?.[slot];
           if (!videoId) throw new Error(`${slot} 没有 registered video_id。`);
@@ -340,7 +341,7 @@ export function SyncCalibrationWorkbenchPage({ captureTakeId, onNavigate, return
     setRepairError(null);
     try {
       const takeData = await getCaptureTake(captureTakeId);
-      const sessionData = await getSyncRecording(takeData.source_session_id);
+      const sessionData = await getDualViewTakeSource(takeData);
       const videoIds = SLOTS
         .map((slot) => sessionData.registered_video_ids?.[slot])
         .filter((videoId): videoId is string => Boolean(videoId));
@@ -611,7 +612,7 @@ export function SyncCalibrationWorkbenchPage({ captureTakeId, onNavigate, return
               <RefreshCw size={15} className={repairing ? "animate-spin" : ""} />
               {repairing ? "正在补写 source PTS…" : "尝试修复"}
             </button>
-            <button className="quiet-button px-4 py-2 text-sm" onClick={() => onNavigate(returnTo)} type="button"><ArrowLeft size={15} />返回双摄分析</button>
+            <button className="quiet-button px-4 py-2 text-sm" onClick={() => onNavigate(returnTo)} type="button"><ArrowLeft size={15} />{returnLabel}</button>
           </div>
         </div>
       </PageFrame>
@@ -625,7 +626,7 @@ export function SyncCalibrationWorkbenchPage({ captureTakeId, onNavigate, return
   return (
     <PageFrame>
       <section className="mx-auto max-w-[1380px]">
-        <button className="mb-5 inline-flex items-center gap-2 text-sm font-bold text-slate-600 transition hover:text-[var(--ui-brand-deep)]" onClick={() => onNavigate(returnTo)} type="button"><ArrowLeft size={16} />返回双摄分析</button>
+        <button className="mb-5 inline-flex items-center gap-2 text-sm font-bold text-slate-600 transition hover:text-[var(--ui-brand-deep)]" onClick={() => onNavigate(returnTo)} type="button"><ArrowLeft size={16} />{returnLabel}</button>
 
         <header className="mb-6 flex flex-wrap items-end justify-between gap-4">
           <div>

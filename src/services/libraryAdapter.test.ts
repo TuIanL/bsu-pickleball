@@ -1,7 +1,8 @@
+import { importedDualSource } from "../test/prerecordedImportFixture";
 import { describe, expect, it, vi } from "vitest";
 import type { AnalysisJobSummary, RecordingSession, SyncRecordingSession, VideoMetadata } from "../types/report";
-import { buildLibraryItems, type LibraryItemRef } from "./libraryAdapter";
-import { getVideoStreamUrl, getVideoPosterUrl } from "./analysisClient";
+import { buildLibraryItems, libraryItemPath, resolveLibraryItemByRef, type LibraryItemRef } from "./libraryAdapter";
+import { getPrerecordedImport, getVideoStreamUrl, getVideoPosterUrl, listPrerecordedImports } from "./analysisClient";
 
 function meta(partial: Record<string, unknown> = {}): AnalysisJobSummary["metadata"] {
   return {
@@ -87,6 +88,8 @@ vi.mock("./analysisClient", async () => {
   return {
     ...actual,
     listAnalysisJobs: () => listAnalysisJobs(),
+    listPrerecordedImports: vi.fn().mockResolvedValue([]),
+    getPrerecordedImport: vi.fn(),
     listFieldSessions: () => listFieldSessions(),
     getFieldSession: () => Promise.reject(new Error("field session not found")),
   };
@@ -438,5 +441,83 @@ describe("module history keeps legacy report selection", () => {
     const [item] = await buildLibraryItems({ videos: [], recordings: [], syncRecordings: [sync({ registered_video_ids: { cam_1: "video-a", cam_2: "video-b" } })], jobs });
     expect(item.analysisJobs).toEqual(expect.arrayContaining([expect.objectContaining({ id: "module-b", cameraSlot: "cam_2" })]));
     expect(item.primaryResultAnalysisJobId).toBeUndefined();
+  });
+});
+
+
+describe("预录双机位素材", () => {
+  it("投影两路封面与比赛信息，并按 Take ID 选最新公开双摄 Parent", async () => {
+    const source = { ...importedDualSource, display_title: "库内标题", display_date: "2026-08-01" };
+    vi.mocked(listPrerecordedImports).mockResolvedValueOnce([source]);
+    const parent = { analysisKind: "multiview", visibility: "public", metadata: meta({ capture_take_id: source.take_id }) } as const;
+    const [item] = await buildLibraryItems({
+      jobs: [
+        job({ ...parent, id: "older", updatedAt: "2026-08-20T09:00:00Z" }),
+        job({ ...parent, id: "latest", updatedAt: "2026-08-20T10:00:00Z" }),
+        job({ ...parent, id: "child", parentJobId: "older", updatedAt: "2026-08-20T12:00:00Z" }),
+        job({ ...parent, id: "internal", visibility: "internal", updatedAt: "2026-08-20T12:00:00Z" }),
+        job({ ...parent, id: "single", analysisKind: "single_view", updatedAt: "2026-08-20T12:00:00Z" }),
+        job({ ...parent, id: "other", metadata: meta({ capture_take_id: "another", recording_session_id: source.import_key }), updatedAt: "2026-08-20T12:00:00Z" }),
+      ],
+      videos: [],
+      recordings: [],
+      syncRecordings: [],
+    });
+
+    expect(item).toMatchObject({
+      ref: { kind: "prerecorded", sourceId: source.take_id },
+      sourceType: "prerecorded",
+      title: "库内标题",
+      displayDate: "2026-08-01",
+      matchFormat: source.match_format,
+      cameraSetup: "dual",
+      startedAt: source.started_at,
+      durationSec: source.duration_sec,
+      venue: source.venue,
+      courtName: source.court_name,
+      captureTakeId: source.take_id,
+      fieldSessionId: source.field_session_id,
+      mediaState: "ready",
+      availabilityState: "available",
+      cameraCoverSources: { cam_1: getVideoStreamUrl("imp-a"), cam_2: getVideoStreamUrl("imp-b") },
+      thumbnailUrl: getVideoPosterUrl("imp-a"),
+      primaryAnalysisJobId: "latest",
+      analysisHistoryCount: 2,
+    });
+    expect(item.analysisJobs.map(({ id }) => id)).toEqual(["latest", "older"]);
+    expect(item.requiredAction).toBeUndefined();
+    expect(libraryItemPath(item.ref)).toBe(`/library/prerecorded/${source.take_id}`);
+  });
+
+  it("导入来源请求失败时保留其它三个来源", async () => {
+    vi.mocked(listPrerecordedImports).mockRejectedValueOnce(new Error("导入接口不可用"));
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      const items = await buildLibraryItems({ jobs: [], videos: [video({})], recordings: [recording({})], syncRecordings: [sync({})] });
+      expect(items.map(({ sourceType }) => sourceType)).toEqual(["sync_recording", "recording", "upload"]);
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  it("按 Take ID 直查导入详情并映射不可用媒体", async () => {
+    listAnalysisJobs.mockResolvedValue([]);
+    vi.mocked(getPrerecordedImport).mockResolvedValueOnce({ ...importedDualSource, media_available: false });
+    const ref = { kind: "prerecorded", sourceId: importedDualSource.take_id } as const;
+
+    await expect(resolveLibraryItemByRef(ref)).resolves.toMatchObject({
+      ref,
+      title: importedDualSource.title,
+      mediaState: "ready",
+      availabilityState: "unavailable",
+      importSource: {
+        sources: importedDualSource.sources,
+        camera_slots: importedDualSource.camera_slots,
+        imported_at: importedDualSource.imported_at,
+      },
+    });
+    expect(getPrerecordedImport).toHaveBeenCalledWith(importedDualSource.take_id);
+    vi.mocked(getPrerecordedImport).mockRejectedValueOnce(new Error("404"));
+    await expect(resolveLibraryItemByRef(ref)).resolves.toBeNull();
   });
 });

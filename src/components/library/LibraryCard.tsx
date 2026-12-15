@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { FileText, MoreHorizontal, Pencil, Play, Trash2, Video } from "lucide-react";
 import type { NavigateFn } from "../../app/navigationTypes";
-import type { LibraryItemViewModel } from "../../services/libraryAdapter";
+import { isDualLibraryKind, type LibraryItemViewModel } from "../../services/libraryAdapter";
 import { LibraryCover } from "./LibraryCover";
 import { libraryAnalysisPathFor } from "../../services/libraryAnalysisRouting";
 
@@ -9,6 +9,7 @@ const KIND_LABEL: Record<LibraryItemViewModel["sourceType"], string> = {
   upload: "上传",
   recording: "录制",
   sync_recording: "双摄",
+  prerecorded: "导入",
 };
 
 /** 业务语义状态 tone：UI 不依赖颜色名，只表达状态 */
@@ -57,7 +58,7 @@ const toneClass: Record<StatusTone, string> = {
 function attributeTags(item: LibraryItemViewModel): string[] {
   const tags: string[] = [];
   const setupShown =
-    (item.sourceType === "sync_recording" && item.cameraSetup === "dual") ||
+    (isDualLibraryKind(item.sourceType) && item.cameraSetup === "dual") ||
     (item.sourceType === "recording" && item.cameraSetup === "single") ||
     item.sourceType === "upload";
   if (!setupShown && item.cameraSetup) {
@@ -298,7 +299,9 @@ export function LibraryCard({
   onUpdateDate?: (item: LibraryItemViewModel, value: string) => void | Promise<unknown>;
 }) {
   const [failedThumbnailUrl, setFailedThumbnailUrl] = useState<string>();
-  const thumbnailUrl = item.thumbnailUrl === failedThumbnailUrl ? undefined : item.thumbnailUrl;
+  const showImportedDualCover = item.ref.kind === "prerecorded"
+    && Boolean(item.cameraCoverSources?.cam_1 || item.cameraCoverSources?.cam_2);
+  const thumbnailUrl = showImportedDualCover || item.thumbnailUrl === failedThumbnailUrl ? undefined : item.thumbnailUrl;
   const badge = stateBadge(item);
   const detailPath = `/library/${item.ref.kind}/${encodeURIComponent(item.ref.sourceId)}?view=overview` as const;
   const [menuOpen, setMenuOpen] = useState(false);
@@ -323,7 +326,7 @@ export function LibraryCard({
   const extraTags = attributeTags(item);
 
   // 未接通/无 context 的菜单项直接隐藏，不保留「看似可用其实 no-op」的死项
-  const needsMerge = item.requiredAction === "merge" || item.requiredAction === "retry_merge";
+  const needsMerge = item.ref.kind === "sync_recording" && (item.requiredAction === "merge" || item.requiredAction === "retry_merge");
   const canOpenVideo = item.ref.kind === "upload" && Boolean(onOpenVideo);
   const canReanalyze = Boolean(onReanalyze) && Boolean(libraryAnalysisPathFor(item));
   const canDelete = item.ref.kind !== "upload" && Boolean(onDelete);
@@ -333,7 +336,7 @@ export function LibraryCard({
   // 元数据可编辑性：upload（video 真源）或有 fieldSessionId 的 recording/sync（FieldSession 真源）；
   // 无场次的 recording/sync 本期不暴露编辑（design Q2 决议 B）；回调未接通时同样不显示铅笔
   const canEditMetadata =
-    (item.ref.kind === "upload" || Boolean(item.fieldSessionId)) && Boolean(onUpdateTitle) && Boolean(onUpdateDate);
+    (item.ref.kind === "upload" || item.ref.kind === "prerecorded" || Boolean(item.fieldSessionId)) && Boolean(onUpdateTitle) && Boolean(onUpdateDate);
   const displayTitle = item.displayTitle ?? item.title;
   const displayDate = item.displayDate ?? item.startedAt;
 

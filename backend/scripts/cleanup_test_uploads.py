@@ -16,7 +16,7 @@
 
 - **保留（绝不移动）**：
 
-  - ``source == "recording"`` / ``source == "sync_recording"`` 的合法登记；
+  - ``recording``、``sync_recording`` 和 ``prerecorded_import`` 来源的合法登记；
   - ``source == "upload"`` 且媒体存在且体积 ``>= 阈值`` 的真实上传。
 
 安全约束（重要）
@@ -48,7 +48,7 @@ from pathlib import Path
 # 512 KB：远高于最大 fixture（~25 KB）且远低于真实比赛视频（MB 级），零误删风险。
 DEFAULT_THRESHOLD_BYTES = 512 * 1024
 # 合法登记来源：真实录制媒体在别处，绝不移动。
-KEEP_SOURCES = {"recording", "sync_recording"}
+KEEP_SOURCES = {"recording", "sync_recording", "prerecorded_import"}
 
 
 def resolve_uploads_dir(explicit: str | None) -> Path:
@@ -83,7 +83,6 @@ def classify(json_path: Path, uploads_dir: Path, threshold: int) -> dict:
             "reason": "unreadable_json",
         }
 
-    video_id = payload.get("id", json_path.stem)
     source = payload.get("source", "upload")
     raw_path = payload.get("path")
     # 直接用 uploads_dir / 文件名定位媒体，避免受 cwd 与相对路径影响。

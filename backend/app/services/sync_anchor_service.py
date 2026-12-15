@@ -88,6 +88,11 @@ def _enum_value(value: Any) -> str:
     return str(getattr(value, "value", value))
 
 
+# 预录导入（PB-034）的 Take 没有可信的录制时钟，只能靠人工锚点确认同步。
+PRERECORDED_SOURCE_TYPE = "prerecorded"
+PRERECORDED_MANUAL_SYNC_REQUIRED = "prerecorded_manual_sync_required"
+
+
 class SyncAnchorAssetService:
     """Own the CaptureTake timeline asset contract used by API and preflight."""
 
@@ -312,6 +317,12 @@ class SyncAnchorAssetService:
                 analysis_allowed=True,
                 reason_codes=["single_camera_take"],
             )
+        # 预录导入的 Take 不能从录制时钟推导或放行同步：无论调用方是否要求，
+        # 都按“必须人工确认”判定，并附上专用原因码。
+        prerecorded = _enum_value(take.source_session_type) == PRERECORDED_SOURCE_TYPE
+        if prerecorded:
+            require_manual = True
+        prerecorded_codes = [PRERECORDED_MANUAL_SYNC_REQUIRED] if prerecorded else []
         paths = self._paths(take, create=allow_migration)
         current = self.current_provenance(take.id)
         current_dump = [item.model_dump(mode="json") for item in current]
@@ -319,6 +330,9 @@ class SyncAnchorAssetService:
         draft_payload = self._load_draft(paths)
         confirmation = _read_json(paths["confirmation"])
         calibration = _read_json(paths["calibration"])
+        if prerecorded and calibration and str(calibration.get("source")) == "auto_degraded_from_recording_timing":
+            # 预录导入素材没有录制时钟，自动降级标定不可信：按未标定处理，只认人工确认。
+            calibration = None
         if allow_migration and confirmation is None and calibration is not None:
             confirmation = self._try_lazy_migrate_legacy_confirmation(paths, calibration, current)
         revision = self._current_revision(paths)
@@ -364,7 +378,10 @@ class SyncAnchorAssetService:
                 capture_take_id=take.id,
                 state="auto_degraded",
                 analysis_allowed=allowed,
-                reason_codes=["manual_confirmation_required" if require_manual else "recording_timing_degraded"],
+                reason_codes=[
+                    "manual_confirmation_required" if require_manual else "recording_timing_degraded",
+                    *prerecorded_codes,
+                ],
                 source="auto_degraded_from_recording_timing",
                 revision=revision,
                 quality=self._quality(calibration, [], current),
@@ -377,7 +394,7 @@ class SyncAnchorAssetService:
                 capture_take_id=take.id,
                 state="invalidated",
                 analysis_allowed=False,
-                reason_codes=["provenance_changed", "manual_confirmation_required"],
+                reason_codes=["provenance_changed", "manual_confirmation_required", *prerecorded_codes],
                 source="manual_anchors" if confirmation else "legacy",
                 revision=revision,
                 provenance=current,
@@ -390,7 +407,7 @@ class SyncAnchorAssetService:
                 capture_take_id=take.id,
                 state="draft",
                 analysis_allowed=False if require_manual else False,
-                reason_codes=["draft_not_confirmed"],
+                reason_codes=["draft_not_confirmed", *prerecorded_codes],
                 source="none",
                 revision=revision,
                 provenance=current,
@@ -401,7 +418,10 @@ class SyncAnchorAssetService:
             capture_take_id=take.id,
             state="required",
             analysis_allowed=False if require_manual else True,
-            reason_codes=["manual_anchors_required" if require_manual else "recording_timing_policy"],
+            reason_codes=[
+                "manual_anchors_required" if require_manual else "recording_timing_policy",
+                *prerecorded_codes,
+            ],
             source="none",
             revision=revision,
             provenance=current,

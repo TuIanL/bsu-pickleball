@@ -113,3 +113,10 @@ describe("libraryAnalysisEntryPoints", () => {
     expect(points[0].path).toContain("/capture/takes/take-9/analyze");
   });
 });
+it("导入素材只有一个双摄入口，路径直接使用 Take ID 并带回比赛库的返回地址", () => {
+  const source = item({ ref: { kind: "prerecorded", sourceId: "ct_import" }, sourceType: "prerecorded" });
+  const expected = `/capture/takes/ct_import/analyze?return=${encodeURIComponent("/library/prerecorded/ct_import?view=overview")}`;
+  expect(libraryAnalysisEntryPoints(source)).toEqual([{ label: "双摄协同分析", path: expected }]);
+  expect(libraryAnalysisPathFor(source)).toBe(expected);
+  expect(expected).not.toContain("session=");
+});
