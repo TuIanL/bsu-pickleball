@@ -1,0 +1,281 @@
+{
+  "base": "$BASE",
+  "dialogs": [],
+  "screens": [
+    "A-40-1-library-cards.jpg",
+    "A-40-2-session-a-history.jpg",
+    "A-40-3-session-b-history.jpg",
+    "A-40-4-session-b-result.jpg",
+    "A-40-5-forged-session-a-job-done-b.jpg",
+    "A-40-5-forged-session-b-job-conflict.jpg",
+    "A-55-1-task-list.jpg",
+    "A-55-2-conflict-details.jpg",
+    "A-55-3-conflict-report.jpg",
+    "A-01-0-calibration-frame-stuck.jpg",
+    "A-01-1-create-page.jpg",
+    "A-01-2-progress-page.jpg",
+    "A-01-3-session-a-history-after.jpg"
+  ],
+  "consoleErrors": [
+    {
+      "type": "error",
+      "text": "Failed to load resource: the server responded with a status of 404 (Not Found)"
+    },
+    {
+      "type": "error",
+      "text": "Failed to load resource: the server responded with a status of 404 (Not Found)"
+    },
+    {
+      "type": "error",
+      "text": "Failed to load resource: the server responded with a status of 404 (Not Found)"
+    },
+    {
+      "type": "error",
+      "text": "Failed to load resource: the server responded with a status of 404 (Not Found)"
+    },
+    {
+      "type": "error",
+      "text": "Failed to load resource: the server responded with a status of 404 (Not Found)"
+    },
+    {
+      "type": "error",
+      "text": "Failed to load resource: the server responded with a status of 404 (Not Found)"
+    }
+  ],
+  "passed": 31,
+  "failed": 0,
+  "checks": [
+    {
+      "id": "A-40",
+      "check": "会话 A 的过滤结果只有 job-done-a、job-active-a",
+      "pass": true,
+      "detail": [
+        "job-active-a",
+        "job-done-a"
+      ]
+    },
+    {
+      "id": "A-40",
+      "check": "会话 B 的过滤结果只有 job-done-b（冲突任务不归 B）",
+      "pass": true,
+      "detail": [
+        "job-done-b"
+      ]
+    },
+    {
+      "id": "A-55",
+      "check": "job-conflict 按 ID 可读，来源状态 unknown、归属为空",
+      "pass": true,
+      "detail": {
+        "sourceStatus": "unknown",
+        "sourceAssetRef": null,
+        "recordingSessionId": null
+      }
+    },
+    {
+      "id": "A-55",
+      "check": "job-conflict 在一般任务列表里",
+      "pass": true,
+      "detail": [
+        "job-active-a",
+        "job-conflict",
+        "job-done-a",
+        "job-done-b"
+      ]
+    },
+    {
+      "id": "A-55",
+      "check": "job-conflict 的结果和报告可读",
+      "pass": true,
+      "detail": [
+        200,
+        200
+      ]
+    },
+    {
+      "id": "A-24",
+      "check": "隔离浏览器能解码夹具视频（H.264）",
+      "pass": true,
+      "detail": "probably"
+    },
+    {
+      "id": "A-40",
+      "check": "比赛库 A 卡：2 次分析，含排队中的活动任务",
+      "pass": true,
+      "detail": "排队中 · 10%\n任务排队\n队列中\nE2b A\n\n今天 00:49\n· E2b A\n\n录制\n双打\n2 次分析"
+    },
+    {
+      "id": "A-40",
+      "check": "比赛库 B 卡：只认领 job-done-b，显示分析完成",
+      "pass": true,
+      "detail": "分析完成\nE2b B\n\n今天 00:49\n· E2b B\n\n录制\n双打\n查看分析"
+    },
+    {
+      "id": "A-40",
+      "check": "A 工作区历史：1 条已完成 + 1 条进行中",
+      "pass": true,
+      "detail": "比赛库\nE2b A\n\n双打 · 单摄 · 2026/12/15 00:49:56\n\n概览\n视频\n数据分析\n球路\n落点\n报告\n技术详情\n\n分析状态\n\n待分析\n\n再次分析\n\n开始分析\n\n历史分析任务\n\n单视角分析\n\n已完成\n\n2026/12/15 00:50:00 · 后融合\n\n查看结果\n删除\n\n单视角分析\n\n正在分析 · 10% · 任务排队\n\n2026/12/15 00:50:00 · 后融合\n\n查看进度\n取消\n\n比赛信息\n\n录制素材 · 双打\n\n场地：E2b A · 2026/12/15 00:49:56"
+    },
+    {
+      "id": "A-40",
+      "check": "A 工作区没有冲突任务的名字",
+      "pass": true,
+      "detail": null
+    },
+    {
+      "id": "A-40",
+      "check": "B 工作区历史：只有 1 条已完成",
+      "pass": true,
+      "detail": "比赛库\nE2b B\n\n双打 · 单摄 · 2026/12/15 00:49:56\n\n概览\n视频\n数据分析\n球路\n落点\n报告\n技术详情\n\n分析状态\n\n分析完成\n\n再次分析\n\n开始分析\n\n历史分析任务\n\n单视角分析\n\n已完成\n\n2026/12/15 00:50:00 · 后融合\n\n查看结果\n删除\n\n比赛信息\n\n录制素材 · 双打\n\n场地：E2b B · 2026/12/15 00:49:56"
+    },
+    {
+      "id": "A-40",
+      "check": "B 工作区不认领 metadata 写着 session-b 的冲突任务",
+      "pass": true,
+      "detail": null
+    },
+    {
+      "id": "A-40",
+      "check": "B 工作区“查看结果”打开的是 job-done-b，不是冲突任务",
+      "pass": true,
+      "detail": "http://127.0.0.1:49613/library/recording/session-b?view=analysis&analysisJob=job-done-b"
+    },
+    {
+      "id": "A-40",
+      "check": "session-a 直达链接伪造 job-done-b：提示无法确认并去掉参数",
+      "pass": true,
+      "detail": "http://127.0.0.1:49613/library/recording/session-a?view=analysis"
+    },
+    {
+      "id": "A-40",
+      "check": "session-b 直达链接伪造 job-conflict：提示无法确认并去掉参数",
+      "pass": true,
+      "detail": "http://127.0.0.1:49613/library/recording/session-b?view=analysis"
+    },
+    {
+      "id": "A-55",
+      "check": "任务列表里 job-conflict 显示来源未知，没有“返回录制”",
+      "pass": true,
+      "detail": "分析完成\n有限分析\n检测关 · 姿态关\n最近任务\n选择\nConflict\n\nsession-a.mp4 · fixture · Demo\n\n来源未知\n更新时间\n2026/12/15 00:50:00\n当前阶段\n报告生成\n任务 ID\njob-conflict\n进度\n100%\n查看分析结果\n本场表现报告\n分析详情\n删除"
+    },
+    {
+      "id": "A-55",
+      "check": "对照：job-done-a 显示来源录制，可返回录制",
+      "pass": true,
+      "detail": "分析完成\n有限分析\n检测关 · 姿态关\n选择\nDemo a\n\nsession-a.mp4 · fixture · Demo\n\n来源录制\n返回录制\n更新时间\n2026/12/15 00:50:00\n当前阶段\n报告生成\n任务 ID\njob-done-a\n进度\n100%\n查看分析结果\n本场表现报告\n分析详情\n删除"
+    },
+    {
+      "id": "A-55",
+      "check": "按 ID 打开 job-conflict 详情：分析完成",
+      "pass": true,
+      "detail": "返回任务管理\n\n分析详情\n\nConflict\n\n当前页面保留任务元数据、算法状态和标准匹克球场二维平面图。坐标转换和人员位移捕捉完成后，会在同一张 20 x 44 ft 球场上投影可视化。\n\n状态摘要\n分析完成\n\n12 个阶段完成 · 0 条球员轨迹 · 0 个投影点\n\n打开视频分析\n\n标准球场二维平面图\n\n20 ft x 44 ft 投影底图\n坐标系：x 0-20 · y 0-44\n\n圆点表示算法估计的球员脚点，经过标定投影到标准场地坐标；它们不是球的落点、击球点或人工标注事件。 轨迹编号来自视觉跟踪器，代表一段检测到的移动轨迹，不等同于确认的球员姓名。\n\n远端底线\nNet\n近端底线\n非截击"
+    },
+    {
+      "id": "A-55",
+      "check": "按 ID 打开 job-conflict 报告页：与正常任务 job-done-a 的表现一致，没有被拦下",
+      "pass": true,
+      "detail": {
+        "job-done-a": "分析任务\n\n暂无有效报告数据\n\n本次分析没有有效球员轨迹、运动指标或区域可视化数据\n\n上传新视频\n返回任务管理\n查看演示",
+        "job-conflict": "分析任务\n\n暂无有效报告数据\n\n本次分析没有有效球员轨迹、运动指标或区域可视化数据\n\n上传新视频\n返回任务管理\n查看演示"
+      }
+    },
+    {
+      "id": "A-01",
+      "check": "从录制页进入创建页，带上录制与视频",
+      "pass": true,
+      "detail": "http://127.0.0.1:49613/analysis/new?videoId=video-a&source=recording&sessionId=session-a&return=%2Flibrary%2Frecording%2Fsession-a%3Fview%3Doverview"
+    },
+    {
+      "id": "A-01",
+      "check": "创建页可完成四角标定",
+      "pass": true,
+      "detail": "标定帧停在“正在读取可标定画面”，点“后一秒”后恢复"
+    },
+    {
+      "id": "A-01",
+      "check": "创建请求成功",
+      "pass": true,
+      "detail": 200
+    },
+    {
+      "id": "A-01",
+      "check": "公开投影：verified_recording，归属 session-a",
+      "pass": true,
+      "detail": {
+        "sourceStatus": "verified_recording",
+        "sourceAssetRef": {
+          "kind": "recording",
+          "sourceId": "session-a"
+        }
+      }
+    },
+    {
+      "id": "A-01",
+      "check": "公开投影不含内部快照、可信位置和绝对路径",
+      "pass": true,
+      "detail": null
+    },
+    {
+      "id": "A-01",
+      "check": "A 工作区历史里出现新任务（进行中变为 2 条）",
+      "pass": true,
+      "detail": "比赛库\nE2b A\n\n双打 · 单摄 · 2026/12/15 00:49:56\n\n概览\n视频\n数据分析\n球路\n落点\n报告\n技术详情\n\n分析状态\n\n待分析\n\n再次分析\n\n开始分析\n\n历史分析任务\n\n单视角分析\n\n正在分析 · 10% · 任务排队\n\n2026/12/15 00:50:38 · 后融合\n\n查看进度\n取消\n\n单视角分析\n\n已完成\n\n2026/12/15 00:50:00 · 后融合\n\n查看结果\n删除\n\n单视角分析\n\n正在分析 · 10% · 任务排队\n\n2026/12/15 00:50:00 · 后融合\n\n查看进度\n取消\n\n比赛信息\n\n录制素材 · 双打\n\n场地：E2b A · 2026/12/15 00:49:56"
+    },
+    {
+      "id": "A-01",
+      "check": "B 工作区不受影响",
+      "pass": true,
+      "detail": null
+    },
+    {
+      "id": "A-01",
+      "check": "库内快照与登记一致：session-a / video-a / take-a",
+      "pass": true,
+      "detail": {
+        "kind": "recording",
+        "sessionType": "recording",
+        "sessionId": "session-a",
+        "videoId": "video-a",
+        "captureTakeId": "take-a",
+        "cameraSlot": null,
+        "viewBindings": [],
+        "provenance": "verified_declared",
+        "declaredBy": "web",
+        "fingerprint": "e6de666d2cf7c4b428cc7df6f58ec1a8953f410208ca1d3761f79912dd311e22"
+      }
+    },
+    {
+      "id": "A-01",
+      "check": "库内已落盘可信位置",
+      "pass": true,
+      "detail": {
+        "storageId": "take:take-a",
+        "relativeKey": "analysis/job-f00ff5e66b",
+        "jobId": "job-f00ff5e66b",
+        "sourceFingerprint": "e6de666d2cf7c4b428cc7df6f58ec1a8953f410208ca1d3761f79912dd311e22",
+        "rootDigest": "9ac7a583aad3d1384001075a4ceaab977ec9a3660079f45c8899bddd327e5002",
+        "volumeId": "system"
+      }
+    },
+    {
+      "id": "A-55",
+      "check": "读取前后 job-conflict 的 payload 字节不变",
+      "pass": true,
+      "detail": null
+    },
+    {
+      "id": "A-40",
+      "check": "浏览与直达访问没有改写任何已有任务",
+      "pass": true,
+      "detail": []
+    },
+    {
+      "id": "A-01",
+      "check": "库里只多了一条新任务",
+      "pass": true,
+      "detail": [
+        "job-f00ff5e66b"
+      ]
+    }
+  ]
+}
