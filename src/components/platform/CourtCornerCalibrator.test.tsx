@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { AutomaticCalibrationResponse } from "../../types/report";
 import { buildDefaultQuadPoints, isBaselineOrderPlausible } from "./CourtCornerCalibrator";
@@ -110,5 +110,39 @@ describe("CourtCornerCalibrator auto-trigger", () => {
     render(<CourtCornerCalibrator videoSrc="blob:fake" videoId="video-1" onComplete={vi.fn()} />);
 
     expect(await screen.findByText(/自动标定失败，已切换到人工标定/)).toBeTruthy();
+  });
+});
+
+describe("CourtCornerCalibrator calibration frame", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.clearAllMocks();
+  });
+
+  it("seeks to the calibration frame when metadata loaded before the video was mounted", async () => {
+    mocks.requestAutomaticCalibration.mockResolvedValue({
+      status: "unavailable",
+      detail: "no model",
+      mask: { model_configured: false, line_count: 0, detail: "no model" },
+    });
+    // 元数据在挂载前就已读完：挂载后不会再有 loadedmetadata 事件
+    vi.spyOn(HTMLMediaElement.prototype, "readyState", "get").mockReturnValue(4);
+    vi.spyOn(HTMLMediaElement.prototype, "duration", "get").mockReturnValue(4);
+    vi.spyOn(HTMLVideoElement.prototype, "videoWidth", "get").mockReturnValue(640);
+    vi.spyOn(HTMLVideoElement.prototype, "videoHeight", "get").mockReturnValue(360);
+    vi.spyOn(HTMLMediaElement.prototype, "pause").mockImplementation(() => {});
+    vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(null);
+    const seeks: number[] = [];
+    vi.spyOn(HTMLMediaElement.prototype, "currentTime", "set").mockImplementation((value: number) => {
+      seeks.push(value);
+    });
+
+    const { container } = render(<CourtCornerCalibrator videoSrc="blob:fake" videoId="video-1" onComplete={vi.fn()} />);
+
+    await waitFor(() => expect(seeks).toContain(0.5));
+    fireEvent.seeked(container.querySelector("video")!);
+    const view = within(container);
+    expect(await view.findByRole("button", { name: "确认并启动分析" })).toBeTruthy();
+    expect(view.queryByText("正在读取可标定画面")).toBeNull();
   });
 });
