@@ -45,7 +45,7 @@ export function CaptureHomePage({ onNavigate }: { onNavigate: NavigateFn }) {
     try {
       setLoading(true);
       const sessions = await listFieldSessions();
-      setFieldSessions(sessions);
+      setFieldSessions(sessions.filter((session) => session.origin !== "prerecorded_import"));
     } catch {
       setFieldSessions([]);
     } finally {

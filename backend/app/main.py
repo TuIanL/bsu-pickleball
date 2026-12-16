@@ -17,6 +17,7 @@ from app.api.routes_camera import router as camera_router
 from app.api.routes_coding_actions import router as coding_actions_router
 from app.api.routes_field_sessions import router as field_sessions_router
 from app.api.routes_metric_court_scene import router as metric_court_scene_router
+from app.api.routes_prerecorded_imports import router as prerecorded_imports_router
 from app.api.routes_recording import router as recording_router
 from app.api.routes_scoring_calibration import router as scoring_calibration_router
 from app.api.routes_segment_editing import router as segment_editing_router
@@ -41,6 +42,7 @@ from app.services.mock_analysis import (
     stop_analysis_worker,
     stop_tmp_cleanup_scheduler,
 )
+from app.services.prerecorded_import_service import prerecorded_import_service
 from app.services.timing_backfill import start_timing_backfill
 
 # 配置日志系统
@@ -58,6 +60,8 @@ async def lifespan(_: FastAPI):
     start_tmp_cleanup_scheduler()
     start_analysis_worker()
     _cleanup_stale_leases()
+    # 扫描未完成的导入任务，恢复在后台执行。
+    prerecorded_import_service.start_recovery()
     # 异步后台补写缺失的 registered video PTS sidecar；失败仅告警，不阻塞启动
     start_timing_backfill()
     try:
@@ -116,6 +120,7 @@ app.add_middleware(UploadBodyLimitMiddleware)
 # 注册各个功能模块的路由
 app.include_router(video_router)
 app.include_router(storage_router)
+app.include_router(prerecorded_imports_router)
 app.include_router(vidat_router)
 app.include_router(calibration_router)
 app.include_router(manual_calibration_router)
