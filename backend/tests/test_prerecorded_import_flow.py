@@ -922,7 +922,46 @@ def test_delete_skips_outside_path_even_with_marker(env, tmp_path, caplog, monke
         take.session_dir = str(outside)
         db.commit()
     response = env.client.delete(f"{API}/{item['take_id']}")
-    assert response.status_code == 200
+    assert response.status_code == 409
+    assert response.json()["detail"]["code"] == "storage_unavailable"
     assert protected.read_text(encoding="utf-8") == "保留"
     assert directory.exists() and "跳过没有匹配导入标记或不在受管位置" in caplog.text
-    assert env.service.videos.list_videos() == []
+    assert len(env.service.videos.list_videos()) == 2
+
+
+def test_delete_offline_keeps_records_until_reconnected(env):
+    _, item = env.complete()
+    endpoint = f"{API}/{item['take_id']}"
+    before = env.inventory()
+    detached = env.storage.with_name("detached")
+    env.storage.rename(detached)
+    try:
+        result = env.client.delete(endpoint)
+        assert result.status_code == 409
+        assert result.json()["detail"]["code"] == "storage_unavailable"
+        assert env.client.get(endpoint).status_code == 200
+    finally:
+        detached.rename(env.storage)
+    assert env.inventory() == before
+    assert env.client.delete(endpoint).status_code == 200
+    env.assert_clean()
+
+
+@pytest.mark.parametrize("failure", ["media", "directory"])
+def test_delete_io_error_keeps_registration_and_allows_retry(env, monkeypatch, failure):
+    _, item = env.complete()
+    endpoint = f"{API}/{item['take_id']}"
+    directory = Path(item["session_dir"])
+    before = env.inventory()[:3]
+    with monkeypatch.context() as patch:
+        if failure == "media":
+            patch.setattr(shutil, "rmtree", Mock(side_effect=PermissionError("read-only")))
+        else:
+            patch.setattr(Path, "rmdir", Mock(side_effect=PermissionError("busy")))
+        result = env.client.delete(endpoint)
+    assert result.status_code == 409
+    assert result.json()["detail"]["code"] == "cleanup_failed"
+    assert (directory / MARKER).is_file()
+    assert env.inventory()[:3] == before
+    assert env.client.delete(endpoint).status_code == 200
+    env.assert_clean()

@@ -291,6 +291,8 @@ ImportedDualSource：
 - 200 `{"status": "deleted", "take_id": "ct_..."}`
 - 404：不存在或不是导入素材
 - 409 `detail.code = "analysis_references"`：仍被分析任务或分析证据引用，需先删除分析结果
+- 409 `storage_unavailable` 表示保存磁盘离线、目录越界或归属标记无法验证。系统保留记录和视频登记，请检查磁盘与目录后重试。
+- 409 `cleanup_failed` 表示受管目录清理中断。部分副本可能已经删除，系统保留记录和视频登记，恢复连接与写入权限后可重试。
 
 删除范围：Take 受管目录（必须位于 Take 的 `storage_root/captures/` 下，且带导入标记）、两条视频登记、Track 及其子记录、时间线等 Take 子记录、Take 行，以及已经没有 Take 的导入场次。原始文件路径只出现在来源记录里，不会成为删除目标。
 
