@@ -32,6 +32,7 @@ class CaptureMode(enum.StrEnum):
 class SourceSessionType(enum.StrEnum):
     recording = "recording"  # 普通录制
     sync_recording = "sync_recording"  # 同步录制
+    prerecorded = "prerecorded"  # 预录双机位导入（PB-034；source_session_id 为导入键）
 
 
 # 录制单元模型，映射 capture_takes 表
