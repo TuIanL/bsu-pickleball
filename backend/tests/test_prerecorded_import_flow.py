@@ -982,5 +982,11 @@ def test_import_lineage_uses_verified_take_not_import_key(env):
         assert restored.sessionId == item["import_key"]
         ref = SourceAssetRef.model_validate(_current_ref(restored, db))
         assert ref.kind == "prerecorded" and ref.sourceId == item["take_id"]
+        track = db.query(CaptureTrack).filter_by(capture_take_id=item["take_id"], slot="cam_2").one()
+        track.video_id = None
+        db.flush()
+        assert _current_ref(restored, db) is None
+        db.rollback()
+        assert _current_ref(restored, db) == ref.model_dump()
         (Path(item["session_dir"]) / MARKER).unlink()
         assert _current_ref(restored, db) is None

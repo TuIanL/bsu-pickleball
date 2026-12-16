@@ -108,6 +108,8 @@ def check_tracks(db, take, slots, single_video):
         if (track.video_id != expected or
                 seen.setdefault(track.slot, track.video_id) != track.video_id):
             raise mismatch()
+    if take.source_session_type == "prerecorded" and seen != slots:
+        raise mismatch()
 
 
 @dataclass(frozen=True)
@@ -414,4 +416,3 @@ def child_source(parent, view):
         videoId=view.videoId, cameraSlot=view.viewId, captureTakeId=snapshot.captureTakeId,
         provenance=snapshot.provenance, declaredBy=snapshot.declaredBy,
     )
-
