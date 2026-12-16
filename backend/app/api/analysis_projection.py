@@ -18,7 +18,7 @@ from app.services.analysis_run_trace import redact_host_paths
 
 
 class SourceAssetRef(BaseModel):
-    kind: Literal["upload", "recording", "sync_recording"]
+    kind: Literal["upload", "recording", "sync_recording", "prerecorded"]
     sourceId: str
 
 
@@ -269,6 +269,8 @@ def _current_ref(source, db):
                 return None
             if source.viewBindings and set(source.viewBindings) != lineage.registered_bindings(reg):
                 return None
+            if reg.session_type == "prerecorded":
+                return {"kind": "prerecorded", "sourceId": reg.take_id}
             return {"kind": reg.session_type, "sourceId": reg.session_id}
     except AnalysisRuntimeError:
         return None

@@ -7,7 +7,7 @@ import { resolveLibraryRefFromAnalysisJob } from "../app/navigationContext";
 import { listAnalysisJobs } from "../services/analysisClient";
 
 export function useModularAnalysisCreation({ mode, sourceKey, prepare, metadata, onCreated, recordingKind = "recording" }: {
-  recordingKind?: "recording" | "sync_recording";
+  recordingKind?: "recording" | "sync_recording" | "prerecorded";
   mode: AnalysisCreationMode; sourceKey: string; prepare: () => Promise<PreparedModuleSources>;
   metadata: AnalysisUploadMetadata; onCreated: (job: AnalysisJobSummary, sources: PreparedModuleSources) => void;
 }) {
@@ -107,7 +107,9 @@ export function useModularAnalysisCreation({ mode, sourceKey, prepare, metadata,
     if (current()) setHistory(jobs);
   });
   const sessionId = prepared?.recording_session_id ?? metadata.recording_session_id;
-  const sourceId = sessionId ?? prepared?.sources.find(s => s.view_id === prepared.reference_view_id)?.video_id;
+  const sourceId = recordingKind === "prerecorded"
+    ? metadata.capture_take_id
+    : sessionId ?? prepared?.sources.find(s => s.view_id === prepared.reference_view_id)?.video_id;
   const history = candidates.filter(job => {
     const ref = resolveLibraryRefFromAnalysisJob(job);
     return plan && job.analysisEngine === "modular_v1" && job.planHash === plan.plan_hash

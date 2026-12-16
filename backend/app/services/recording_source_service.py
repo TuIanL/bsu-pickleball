@@ -204,6 +204,17 @@ def registration(db, session_id, take_id, videos, slot=None, *, trusted_source=N
             single = local["video_id"]
         if not found and not (local.get("session_id") or local.get("source_session_id")):
             raise missing()
+        if kind == "prerecorded":
+            # 导入没有独立的录制会话，只有受管 Take 清单可证明归属。
+            from app.services.prerecorded_import_assets import owned_directory
+
+            if not owned_directory(take.storage_root, take.session_dir, take.id, session_id):
+                raise unavailable()
+            if (local.get("source_session_type") != kind or local.get("capture_take_id") != take.id
+                    or local.get("import_key") != session_id or take.status != "completed"
+                    or set(local.get("registered_video_ids") or {}) != {"cam_1", "cam_2"}):
+                raise mismatch()
+            data = local
         registered = service._registered_inputs(take)
         mapped = {p["slot"]: p["registered_video_id"] for p in registered}
         if local.get("registered_video_ids") and mapped != local["registered_video_ids"]:

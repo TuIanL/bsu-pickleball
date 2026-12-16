@@ -322,12 +322,11 @@ function jobBelongsToVideo(job: AnalysisJobSummary, video: VideoMetadata): boole
 }
 
 function projectPrerecordedImport(source: ImportedDualSource, jobs: AnalysisJobSummary[]): LibraryItemViewModel {
-  const parents = newestFirst(jobs.filter((job) =>
-    job.metadata.capture_take_id === source.take_id
-    && job.analysisKind === "multiview"
-    && !isInternalChild(job)
-    && !job.parentJobId,
-  ));
+  const parents = newestFirst(jobs.filter((job) => {
+    const ref = resolveLibraryRefFromAnalysisJob(job);
+    return ref?.kind === "prerecorded" && ref.sourceId === source.take_id
+      && job.analysisKind === "multiview" && !isInternalChild(job) && !job.parentJobId;
+  }));
   const selection = selectLibraryAnalysisState(parents);
   const { cam_1, cam_2 } = source.registered_video_ids;
   return {

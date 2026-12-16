@@ -79,6 +79,8 @@ export function taskContextForJob(job?: TaskContextJobLike | null): TaskListCont
 }
 
 export function taskListPathForJob(job?: TaskContextJobLike | null): NavigatePath {
+  const ref = resolveLibraryRefFromAnalysisJob(job);
+  if (ref?.kind === "prerecorded") return `/library/prerecorded/${encodeURIComponent(ref.sourceId)}`;
   return taskListPath(taskContextForJob(job));
 }
 
@@ -177,5 +179,5 @@ export function resolveLibraryRefFromAnalysisJob(job?: LibraryRefJobLike | null)
   const ref = job?.sourceAssetRef;
   if (!ref || typeof ref.sourceId !== "string" || !ref.sourceId.trim() || job?.visibility === "internal") return null;
   if (ref.kind === "upload") return job?.sourceStatus === "upload" ? ref : null;
-  return job?.sourceStatus === "verified_recording" && (ref.kind === "recording" || ref.kind === "sync_recording") ? ref : null;
+  return job?.sourceStatus === "verified_recording" && (ref.kind === "recording" || ref.kind === "sync_recording" || ref.kind === "prerecorded") ? ref : null;
 }

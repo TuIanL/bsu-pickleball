@@ -890,7 +890,7 @@ export interface AnalysisStage {
 
 export interface AnalysisJobSummary {
   sourceStatus?: "verified_recording" | "upload" | "unknown";
-  sourceAssetRef?: { kind: "recording" | "sync_recording" | "upload"; sourceId: string } | null;
+  sourceAssetRef?: { kind: "recording" | "sync_recording" | "prerecorded" | "upload"; sourceId: string } | null;
   id: string;
   analysisEngine?: "legacy_v1" | "modular_v1";
   planId?: string | null;

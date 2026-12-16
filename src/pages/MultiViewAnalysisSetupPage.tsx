@@ -1189,7 +1189,7 @@ export function MultiViewAnalysisSetupPage({ captureTakeId, routeSessionId, retu
             </div>
           </div>
         )}
-        </> : <ModularAnalysisCreator recordingKind="sync_recording" key={captureTakeId} mode={creationMode} sourceKey={captureTakeId}
+        </> : <ModularAnalysisCreator recordingKind={isPrerecorded ? "prerecorded" : "sync_recording"} key={captureTakeId} mode={creationMode} sourceKey={captureTakeId}
           sourceReady={videosReady} prepare={() => prepareModuleTake(captureTakeId)}
           metadata={{ fileName: `${captureTakeId}.mp4`, matchTitle: session.title || session.court_name || "双摄专项分析", venue: session.venue || session.court_name || "未知球场",
             matchDate: session.started_at?.slice(0, 10) ?? new Date().toISOString().slice(0, 10),

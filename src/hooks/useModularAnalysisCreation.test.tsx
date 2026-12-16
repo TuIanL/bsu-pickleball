@@ -10,9 +10,12 @@ import { useModularAnalysisCreation } from "./useModularAnalysisCreation";
 import { AnalysisApiError } from "../services/analysisClient";
 const sources: PreparedModuleSources = { source_ids: ["src"], reference_view_id: "cam_1", sources: [{ source_id: "src", video_id: "video-1", view_id: "cam_1", camera_id: "camera", duration_ms: 60000, fps: 30, width: 640, height: 360, timing_authority: "source_pts" }] };
 const plan = { plan_id: "plan", plan_hash: "hash", targets: ["pose.sequence"], nodes: [ { capability_id: "player.detect", implementation: { implementation_id: "player.yolo.v1" } }, { capability_id: "pose.sequence", implementation: { implementation_id: "pose.rtmpose.v1" } } ] } as ModulePlan;
-function setup() {
+function setup(imported = false) {
   const prepare = vi.fn().mockResolvedValue(sources), onCreated = vi.fn();
-  const hook = renderHook(({ mode, sourceKey }) => useModularAnalysisCreation({ mode, sourceKey, prepare, metadata: {} as AnalysisUploadMetadata, onCreated }), { initialProps: { mode: "pose" as AnalysisCreationMode, sourceKey: "one" } });
+  const hook = renderHook(({ mode, sourceKey }) => useModularAnalysisCreation({ mode, sourceKey, prepare,
+    recordingKind: imported ? "prerecorded" : undefined,
+    metadata: (imported ? { capture_take_id: "ct_import", recording_session_id: "hash-key" } : {}) as AnalysisUploadMetadata,
+    onCreated }), { initialProps: { mode: "pose" as AnalysisCreationMode, sourceKey: "one" } });
   return { ...hook, prepare, onCreated };
 }
 async function ready(hook: ReturnType<typeof setup>) {
@@ -80,6 +83,16 @@ describe("modular creation state transitions", () => {
     await act(() => hook.result.current.checkHistory()); expect(hook.result.current.history).toEqual([job]);
     act(() => hook.result.current.openHistoryJob(hook.result.current.history[0]));
     expect(hook.onCreated).toHaveBeenCalledWith(job, sources);
+  });
+  it("matches imported modular history by verified Take ID, not the session key", async () => {
+    const hook = setup(true);
+    await ready(hook);
+    const job = { id: "imported", analysisEngine: "modular_v1", planHash: "hash",
+      sourceStatus: "verified_recording", sourceAssetRef: { kind: "prerecorded", sourceId: "ct_import" } };
+    api.listAnalysisJobs.mockResolvedValue([job,
+      { ...job, id: "wrong", sourceAssetRef: { kind: "sync_recording", sourceId: "hash-key" } }]);
+    await act(() => hook.result.current.checkHistory());
+    expect(hook.result.current.history).toEqual([job]);
   });
   it("gates planned targets and runtime-disabled submission", async () => {
     api.loadModuleCatalog.mockResolvedValue({ enabled: false, capabilities: [] });

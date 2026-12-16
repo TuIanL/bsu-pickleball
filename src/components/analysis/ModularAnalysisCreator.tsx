@@ -5,7 +5,7 @@ import { useModularAnalysisCreation } from "../../hooks/useModularAnalysisCreati
 import { AnalysisPlanPreview } from "./AnalysisPlanPreview";
 
 export function ModularAnalysisCreator(props: {
-  recordingKind?: "recording" | "sync_recording";
+  recordingKind?: "recording" | "sync_recording" | "prerecorded";
   mode: AnalysisCreationMode; sourceKey: string; prepare: () => Promise<PreparedModuleSources>;
   metadata: AnalysisUploadMetadata; onCreated: (job: AnalysisJobSummary, sources: PreparedModuleSources) => void;
   onOpenSync?: (returnPath: string) => void; sourceReady?: boolean;

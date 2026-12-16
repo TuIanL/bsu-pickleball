@@ -449,7 +449,10 @@ describe("预录双机位素材", () => {
   it("投影两路封面与比赛信息，并按 Take ID 选最新公开双摄 Parent", async () => {
     const source = { ...importedDualSource, display_title: "库内标题", display_date: "2026-08-01" };
     vi.mocked(listPrerecordedImports).mockResolvedValueOnce([source]);
-    const parent = { analysisKind: "multiview", visibility: "public", metadata: meta({ capture_take_id: source.take_id }) } as const;
+    const parent = {
+      analysisKind: "multiview", visibility: "public", metadata: meta({ capture_take_id: source.take_id }),
+      sourceStatus: "verified_recording", sourceAssetRef: { kind: "prerecorded", sourceId: source.take_id },
+    } as const;
     const [item] = await buildLibraryItems({
       jobs: [
         job({ ...parent, id: "older", updatedAt: "2026-08-20T09:00:00Z" }),
@@ -457,7 +460,9 @@ describe("预录双机位素材", () => {
         job({ ...parent, id: "child", parentJobId: "older", updatedAt: "2026-08-20T12:00:00Z" }),
         job({ ...parent, id: "internal", visibility: "internal", updatedAt: "2026-08-20T12:00:00Z" }),
         job({ ...parent, id: "single", analysisKind: "single_view", updatedAt: "2026-08-20T12:00:00Z" }),
-        job({ ...parent, id: "other", metadata: meta({ capture_take_id: "another", recording_session_id: source.import_key }), updatedAt: "2026-08-20T12:00:00Z" }),
+        job({ ...parent, id: "unverified", sourceAssetRef: null }),
+        job({ ...parent, id: "forged", sourceAssetRef: { kind: "prerecorded", sourceId: "another" } }),
+        job({ ...parent, id: "other", sourceAssetRef: undefined, metadata: meta({ capture_take_id: "another", recording_session_id: source.import_key }), updatedAt: "2026-08-20T12:00:00Z" }),
       ],
       videos: [],
       recordings: [],

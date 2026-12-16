@@ -14,7 +14,7 @@ class RecordingSourceSnapshot(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
 
     kind: Literal["recording", "upload"]
-    sessionType: Literal["recording", "sync_recording"] | None = None
+    sessionType: Literal["recording", "sync_recording", "prerecorded"] | None = None
     sessionId: str | None = None
     videoId: str | None = None
     captureTakeId: str | None = None

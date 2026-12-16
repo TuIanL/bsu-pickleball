@@ -43,6 +43,12 @@ describe("task navigation context", () => {
     );
   });
 
+  it("returns imported jobs to their verified library item", () => {
+    expect(taskListPathForJob({ sourceStatus: "verified_recording",
+      sourceAssetRef: { kind: "prerecorded", sourceId: "ct_import" }, recordingSessionId: "hash" }))
+      .toBe("/library/prerecorded/ct_import");
+  });
+
   it("infers a multiview job as a dual-camera task when no query context exists", () => {
     window.history.replaceState({}, "", "/analysis/job-1");
     expect(taskListPathForJob({ sourceStatus: "verified_recording", sourceAssetRef: { kind: "sync_recording", sourceId: "sync-1" }, analysisKind: "multiview", recordingSessionId: "sync-1" })).toBe(
