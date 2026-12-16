@@ -8,8 +8,33 @@ import sqlite3
 from app.analysis_runtime.hashing import AnalysisRuntimeError
 
 
+def _control_database(settings) -> Path:
+    return settings.resolve_path(settings.analysis_control_database_path) if settings.analysis_control_database_path else settings.resolved_outputs_dir.parent / "analysis_control.sqlite3"
+
+
+def live_artifact_ids(settings) -> set[str]:
+    """仍被分析任务引用的产物及其上游输入；其余产物只是可复用的缓存（与 ArtifactStore.retention 一致）。"""
+    database = _control_database(settings)
+    if not database.is_file():
+        return set()
+    connection = sqlite3.connect(database.resolve().as_uri()+"?mode=ro", uri=True)
+    try:
+        tables = {r[0] for r in connection.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+        if "analysis_job_artifact_refs" not in tables:
+            return set()
+        live = {r[0] for r in connection.execute("SELECT artifact_id FROM analysis_job_artifact_refs")}
+        edges = list(connection.execute("SELECT consumer_artifact_id,input_artifact_id FROM analysis_artifact_edges")) if "analysis_artifact_edges" in tables else []
+    finally:
+        connection.close()
+    while True:
+        expanded = live | {input_id for consumer_id, input_id in edges if consumer_id in live}
+        if expanded == live:
+            return live
+        live = expanded
+
+
 def references(settings, *, path: Path | None = None, video_ids=(), excluding_job=None) -> list[str]:
-    database = settings.resolve_path(settings.analysis_control_database_path) if settings.analysis_control_database_path else settings.resolved_outputs_dir.parent / "analysis_control.sqlite3"
+    database = _control_database(settings)
     if not database.is_file():
         return []
     target = Path(path).resolve() if path is not None else None

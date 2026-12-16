@@ -2,14 +2,15 @@
  * Library 分析入口路由（纯函数）
  *
  * 统一计算「开始分析 / 再次分析」的目标 URL，按素材类型分派到既有分析创建页：
- * - `sync_recording`（双摄）：主入口为双摄协同 `MultiViewAnalysisSetupPage`；另提供 A/B 机位单摄 `RecordingAnalyzePage`。
+ * - 双摄素材：主入口为 `MultiViewAnalysisSetupPage`。
+ * - `sync_recording` 另提供 A/B 机位单摄 `RecordingAnalyzePage`。
  * - `recording`（单摄）：复用预填 videoId 的上传分析流程（NewAnalysisPage）。
  * - `upload`：复用预填 videoId 的上传分析流程。
  *
  * 目标不可确定（如双摄缺 captureTakeId）时返回 `null`，由调用方隐藏/禁用，不伪造可用。
  */
 
-import type { LibraryItemViewModel } from "./libraryAdapter";
+import { isDualLibraryKind, type LibraryItemViewModel } from "./libraryAdapter";
 import type { NavigatePath } from "../app/navigationTypes";
 
 export interface LibraryAnalysisEntryPoint {
@@ -47,25 +48,26 @@ function withReturn(path: string, item: LibraryItemViewModel): NavigatePath {
 /** 依据素材类型返回全部可用的分析创建入口；媒体未就绪或无任何可用入口时返回空数组。 */
 export function libraryAnalysisEntryPoints(item: LibraryItemViewModel): LibraryAnalysisEntryPoint[] {
   if (!analyzableMedia(item)) return [];
-  if (item.ref.kind === "sync_recording") {
-    const sessionId = item.ref.sourceId;
+  if (isDualLibraryKind(item.ref.kind)) {
+    const isImport = item.ref.kind === "prerecorded";
+    const sourceId = item.ref.sourceId;
+    const takeId = isImport ? sourceId : item.captureTakeId;
     const points: LibraryAnalysisEntryPoint[] = [];
-    if (item.captureTakeId) {
+    if (takeId) {
+      const path = `/capture/takes/${encodeURIComponent(takeId)}/analyze` as const;
       points.push({
         label: "双摄协同分析",
-        path: withReturn(
-          `/capture/takes/${encodeURIComponent(item.captureTakeId)}/analyze?session=${encodeURIComponent(sessionId)}`,
-          item,
-        ),
+        path: withReturn(isImport ? path : `${path}?session=${encodeURIComponent(sourceId)}`, item),
       });
     }
+    if (isImport) return points;
     points.push({
       label: "A 机位分析",
-      path: withReturn(`/capture/${encodeURIComponent(sessionId)}/analyze?cam=cam_1`, item),
+      path: withReturn(`/capture/${encodeURIComponent(sourceId)}/analyze?cam=cam_1`, item),
     });
     points.push({
       label: "B 机位分析",
-      path: withReturn(`/capture/${encodeURIComponent(sessionId)}/analyze?cam=cam_2`, item),
+      path: withReturn(`/capture/${encodeURIComponent(sourceId)}/analyze?cam=cam_2`, item),
     });
     return points;
   }
