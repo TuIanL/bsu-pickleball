@@ -20,6 +20,7 @@ const VisionPage = lazy(() => import("../pages/VisionPage").then((m) => ({ defau
 const ReportPage = lazy(() => import("../pages/ReportPage").then((m) => ({ default: m.ReportPage })));
 const NewAnalysisPage = lazy(() => import("../pages/NewAnalysisPage").then((m) => ({ default: m.NewAnalysisPage })));
 const AnalysisTasksPage = lazy(() => import("../pages/AnalysisTasksPage").then((m) => ({ default: m.AnalysisTasksPage })));
+const PrerecordedImportPage = lazy(() => import("../pages/PrerecordedImportPage").then((m) => ({ default: m.PrerecordedImportPage })));
 const LibraryPage = lazy(() => import("../pages/LibraryPage").then((m) => ({ default: m.LibraryPage })));
 const LibraryItemWorkspace = lazy(() => import("../components/library/LibraryItemWorkspace").then((m) => ({ default: m.LibraryItemWorkspace })));
 const MultiviewObservabilityPage = lazy(() => import("../pages/MultiviewObservabilityPage").then((m) => ({ default: m.MultiviewObservabilityPage })));
@@ -120,6 +121,8 @@ export function AppRouter({ route, onNavigate, recentJob }: AppRouterProps) {
         return <ShowcaseDisplayPage runtimeId={route.runtimeId} onNavigate={onNavigate} />;
       case "library":
         return <LibraryPage onNavigate={onNavigate} />;
+      case "library-import":
+        return <PrerecordedImportPage onNavigate={onNavigate} />;
       case "library-item":
         return (
           <LibraryItemWorkspace
@@ -153,8 +156,11 @@ function LegacySegmentsRedirect({ takeId, onNavigate }: { takeId: string; onNavi
     let alive = true;
     void import("../services/analysisClient").then(({ getCaptureTake }) => getCaptureTake(takeId)).then((take) => {
       if (!alive) return;
-      const kind = take.source_session_type === "sync_recording" ? "sync_recording" : "recording";
-      onNavigate(buildLibraryWorkspacePath({ kind, sourceId: take.source_session_id }, { view: "analysis" }), { replace: true });
+      const kind = take.source_session_type === "prerecorded" || take.source_session_type === "sync_recording"
+        ? take.source_session_type
+        : "recording";
+      const sourceId = kind === "prerecorded" ? take.id : take.source_session_id;
+      onNavigate(buildLibraryWorkspacePath({ kind, sourceId }, { view: "analysis" }), { replace: true });
     }).catch(() => {
       if (alive) setError(true);
     });

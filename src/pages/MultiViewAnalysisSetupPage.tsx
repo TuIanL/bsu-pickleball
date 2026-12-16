@@ -27,14 +27,14 @@ import {
   publishMetricCourtScene,
   saveMetricCourtSceneDraft,
   getSyncAnchorStatus,
-  getSyncRecording,
   getVideoStreamUrl,
   isAnalysisApiError,
   validateMetricCourtScene,
   type MultiViewCreateViewPayload,
 } from "../services/analysisClient";
 import { STANDARD_NET_HEIGHT_FT, buildNetProfile } from "../types/metricCourtScene";
-import type { CaptureTakeSummary, SyncRecordingSession } from "../types/report";
+import { getDualViewTakeSource, type DualViewTakeSource } from "../services/dualViewTakeSource";
+import type { CaptureTakeSummary } from "../types/report";
 import type { SyncAnchorStatus } from "../types/syncAnchors";
 import type { MetricCourtSceneCalibration, NetProfileControlPoint, SceneImagePoint } from "../types/metricCourtScene";
 
@@ -189,6 +189,7 @@ function StatusChip({ tone, icon, label, value }: { tone: ChipTone; icon: ReactN
 }
 
 interface MaterialStatusBarProps {
+  isPrerecorded: boolean;
   videoReadyA: boolean;
   videoReadyB: boolean;
   videosReady: boolean;
@@ -203,10 +204,11 @@ interface MaterialStatusBarProps {
   error: { title: string; body: string } | null;
   onOpenSyncCalibration: () => void;
   onDismissError: () => void;
-  onSwitchToSingleView: () => void;
+  onSwitchToSingleView?: () => void;
 }
 
 function MaterialStatusBar({
+  isPrerecorded,
   videoReadyA,
   videoReadyB,
   videosReady,
@@ -249,13 +251,15 @@ function MaterialStatusBar({
       <div className="flex flex-wrap items-center gap-2">
         <StatusChip tone={videoReadyA ? "ok" : "danger"} icon={<Video size={13} aria-hidden="true" />} label="A 机位视频" value={videoReadyA ? "已就绪" : "未就绪"} />
         <StatusChip tone={videoReadyB ? "ok" : "danger"} icon={<Video size={13} aria-hidden="true" />} label="B 机位视频" value={videoReadyB ? "已就绪" : "未就绪"} />
-        <StatusChip tone={takeTone} icon={<Activity size={13} aria-hidden="true" />} label="录制状态" value={takeStatusNote} />
+        <StatusChip tone={takeTone} icon={<Activity size={13} aria-hidden="true" />} label={isPrerecorded ? "导入状态" : "录制状态"} value={takeStatusNote} />
         <StatusChip tone={syncTone} icon={<ShieldAlert size={13} aria-hidden="true" />} label="同步锚点" value={syncLabel} />
       </div>
 
       {!videosReady ? (
         <div className="mt-3 rounded-xl border border-[var(--ui-danger-border)] bg-[var(--ui-surface)]/70 p-3 text-sm text-[var(--ui-danger-deep)]">
-          双摄素材尚未全部就绪，无法开始协同分析。请确认双机位视频已合并完成。
+          {isPrerecorded
+            ? "两路导入视频尚未就绪，请确认素材的保存位置可用。"
+            : "双摄素材尚未全部就绪，无法开始协同分析。请确认双机位视频已合并完成。"}
         </div>
       ) : null}
 
@@ -266,7 +270,9 @@ function MaterialStatusBar({
             <div className="mt-1 text-xs text-slate-500">
               {debugReplayNeedsManualSync
                 ? "Debug Replay 需要人工确认的同步锚点。"
-                : syncAnchorStatus?.reason_codes.join("；") || "当前录制还没有可复用的人工确认。"}
+                : isPrerecorded
+                  ? "请确认两路视频的同步锚点。"
+                  : syncAnchorStatus?.reason_codes.join("；") || "当前录制还没有可复用的人工确认。"}
             </div>
           </div>
           <button className="quiet-button px-3 py-2 text-xs" onClick={onOpenSyncCalibration} type="button">
@@ -294,9 +300,11 @@ function MaterialStatusBar({
             <button className="quiet-button px-3 py-1.5 text-xs" onClick={onOpenSyncCalibration} type="button">
               重新检查同步
             </button>
-            <button className="quiet-button px-3 py-1.5 text-xs" onClick={onSwitchToSingleView} type="button">
-              改用 A 机位单摄分析
-            </button>
+            {onSwitchToSingleView && (
+              <button className="quiet-button px-3 py-1.5 text-xs" onClick={onSwitchToSingleView} type="button">
+                改用 A 机位单摄分析
+              </button>
+            )}
             <button className="quiet-button px-3 py-1.5 text-xs" onClick={onDismissError} type="button">
               关闭提示
             </button>
@@ -311,7 +319,7 @@ function MaterialStatusBar({
 
 export function MultiViewAnalysisSetupPage({ captureTakeId, routeSessionId, returnParam, onNavigate }: MultiViewAnalysisSetupPageProps) {
   const [take, setTake] = useState<CaptureTakeSummary | null>(null);
-  const [session, setSession] = useState<SyncRecordingSession | null>(null);
+  const [session, setSession] = useState<DualViewTakeSource | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [creationMode, setCreationMode] = useState(readAnalysisMode);
   const [step, setStep] = useState<SetupStep>(0);
@@ -363,7 +371,10 @@ export function MultiViewAnalysisSetupPage({ captureTakeId, routeSessionId, retu
     source: "sync_recording" as const,
     sessionId: session?.session_id ?? routeSessionId ?? undefined,
   };
-  const taskReturnPath = () => taskListPath(taskContext);
+  const isPrerecorded = take?.source_session_type === "prerecorded";
+  const importedReturn = isPrerecorded ? `/library/prerecorded/${encodeURIComponent(captureTakeId)}` as const : undefined;
+  const taskReturnPath = () => importedReturn ?? taskListPath(taskContext);
+  const analysisReturnPath = returnParam ?? importedReturn ?? `/capture/${encodeURIComponent(session?.session_id ?? "")}`;
   // 从 Library 进入时优先回到来源工作区，否则回双摄任务列表
   const goReturn = () => onNavigate((returnParam ?? taskReturnPath()) as NavigatePath);
 
@@ -373,7 +384,7 @@ export function MultiViewAnalysisSetupPage({ captureTakeId, routeSessionId, retu
    */
   const openSyncCalibration = () => {
     const outerParams = new URLSearchParams();
-    if (routeSessionId) outerParams.set("session", routeSessionId);
+    if (routeSessionId && !isPrerecorded) outerParams.set("session", routeSessionId);
     if (returnParam) outerParams.set("return", returnParam);
     const outerUrl = `/capture/takes/${encodeURIComponent(captureTakeId)}/analyze${outerParams.size ? `?${outerParams.toString()}` : ""}`;
     onNavigate(buildSyncCalibrationPath(captureTakeId, outerUrl));
@@ -423,12 +434,12 @@ export function MultiViewAnalysisSetupPage({ captureTakeId, routeSessionId, retu
         // 解析双摄源会话：优先路由参数；否则从 take 的 source_session_id 反查。
         // 注意 take id 与 sync 会话 id 不是同一命名空间，不能直接当 session id 用。
         const sourceSessionId = routeSessionId ?? takeData.source_session_id;
-        if (!sourceSessionId) {
+        if (takeData.source_session_type !== "prerecorded" && !sourceSessionId) {
           if (!cancelled) setSession(null);
           return;
         }
         try {
-          const s = await getSyncRecording(sourceSessionId);
+          const s = await getDualViewTakeSource(takeData, sourceSessionId);
           if (!cancelled) setSession(s);
         } catch (err) {
           if (!cancelled) {
@@ -482,6 +493,7 @@ export function MultiViewAnalysisSetupPage({ captureTakeId, routeSessionId, retu
     && manualSyncState !== "not_required";
   const syncReady = !syncStatusLoading
     && Boolean(syncAnchorStatus?.analysis_allowed)
+    && (!isPrerecorded || manualSyncState === "confirmed")
     && !debugReplayNeedsManualSync;
   const allReady = videosReady && syncReady;
   const expectedRosterCount = session?.match_format === "singles" ? 2 : 4;
@@ -495,7 +507,7 @@ export function MultiViewAnalysisSetupPage({ captureTakeId, routeSessionId, retu
   const takeStatusNote = !videosReady
     ? "视频未就绪"
     : takeCompleted
-      ? "已录制完成"
+      ? isPrerecorded ? "已导入" : "已录制完成"
       : `视频可用（录制标记 ${take?.status ?? "未知"}）`;
 
   const syncStatusLabel: Record<SyncAnchorStatus["state"], string> = {
@@ -717,8 +729,8 @@ export function MultiViewAnalysisSetupPage({ captureTakeId, routeSessionId, retu
           fileName: `${session.court_name || "双摄录制"}_${take.id}.mp4`,
           fileSize: undefined,
           sourceFps: session.fps || 60,
-          matchTitle: `${session.court_name || "双摄录制"} ${formatDate(session.started_at)}`,
-          venue: session.court_name || "未知球场",
+          matchTitle: session.title || `${session.court_name || "双摄录制"} ${formatDate(session.started_at)}`,
+          venue: session.venue || session.court_name || "未知球场",
           matchDate: session.started_at ? new Date(session.started_at).toISOString().slice(0, 10) : new Date().toISOString().slice(0, 10),
           matchFormat: session.match_format === "singles" ? "singles" : "doubles",
           cameraAngle: "baseline",
@@ -758,8 +770,7 @@ export function MultiViewAnalysisSetupPage({ captureTakeId, routeSessionId, retu
       // 只导航到 Parent（用户永不直接进入 child）。
       // 统一生命周期：创建成功后进入 Analysis Progress（replace，Back 不回已提交的 Setup）。
       // Library origin 用上游 return；采集入口无 return 时以同步会话 materialize capture return。
-      const effectiveReturn = returnParam ?? `/capture/${encodeURIComponent(session.session_id)}`;
-      onNavigate(buildAnalysisProgressPath(parent.id, effectiveReturn, undefined), { replace: true });
+      onNavigate(buildAnalysisProgressPath(parent.id, analysisReturnPath), { replace: true });
     } catch (err) {
       const message = isAnalysisApiError(err)
         ? err.backendDetail ?? err.message
@@ -791,7 +802,7 @@ export function MultiViewAnalysisSetupPage({ captureTakeId, routeSessionId, retu
             onClick={() => goReturn()}
             type="button"
           >
-            返回双摄任务
+            {isPrerecorded ? "返回素材" : "返回双摄任务"}
           </button>
         </div>
       </PageFrame>
@@ -822,7 +833,7 @@ export function MultiViewAnalysisSetupPage({ captureTakeId, routeSessionId, retu
           type="button"
         >
           <ArrowLeft size={16} aria-hidden="true" />
-          返回双摄任务
+          {isPrerecorded ? "返回素材" : "返回双摄任务"}
         </button>
         <div className="mb-6 flex items-center gap-3">
           <span className="grid size-10 place-items-center rounded-xl bg-[var(--ui-brand-solid)]/15 text-[var(--ui-brand-deep)]">
@@ -831,7 +842,7 @@ export function MultiViewAnalysisSetupPage({ captureTakeId, routeSessionId, retu
           <div>
             <h1 className="text-2xl font-black text-[var(--ui-ink)]">双摄协同分析</h1>
             <p className="mt-0.5 text-sm text-slate-500">
-              {session.court_name || "未知球场"} · {session.match_format === "singles" ? "单打" : "双打"} ·{" "}
+              {session.title ? `${session.title} · ` : ""}{session.court_name || "未知球场"} · {session.match_format === "singles" ? "单打" : "双打"} ·{" "}
               {session.duration_sec != null ? `${Math.round(session.duration_sec)} 秒` : "—"}
             </p>
           </div>
@@ -844,9 +855,10 @@ export function MultiViewAnalysisSetupPage({ captureTakeId, routeSessionId, retu
         <MaterialStatusBar
           debugReplayEnabled={debugReplayEnabled}
           error={submitError}
+          isPrerecorded={isPrerecorded}
           onDismissError={() => setSubmitError(null)}
           onOpenSyncCalibration={openSyncCalibration}
-          onSwitchToSingleView={() => onNavigate(withTaskListContext(`/capture/${session.session_id}/analyze?cam=cam_1`, { source: "recorded", sessionId: session.session_id, cameraSlot: "cam_1" }))}
+          onSwitchToSingleView={!isPrerecorded && session.session_id ? () => onNavigate(withTaskListContext(`/capture/${session.session_id}/analyze?cam=cam_1`, { source: "recorded", sessionId: session.session_id, cameraSlot: "cam_1" })) : undefined}
           syncAnchorStatus={syncAnchorStatus}
           syncLabel={syncLabel}
           syncReady={syncReady}
@@ -1178,12 +1190,12 @@ export function MultiViewAnalysisSetupPage({ captureTakeId, routeSessionId, retu
         )}
         </> : <ModularAnalysisCreator key={captureTakeId} mode={creationMode} sourceKey={captureTakeId}
           sourceReady={videosReady} prepare={() => prepareModuleTake(captureTakeId)}
-          metadata={{ fileName: `${captureTakeId}.mp4`, matchTitle: session.court_name || "双摄专项分析", venue: session.court_name || "未知球场",
+          metadata={{ fileName: `${captureTakeId}.mp4`, matchTitle: session.title || session.court_name || "双摄专项分析", venue: session.venue || session.court_name || "未知球场",
             matchDate: session.started_at?.slice(0, 10) ?? new Date().toISOString().slice(0, 10),
             matchFormat: session.match_format === "singles" ? "singles" : "doubles", cameraAngle: "unknown", athleteLabel: "球馆采集", level: "大众进阶",
-            capture_take_id: captureTakeId, recording_session_id: session.session_id }}
+            capture_take_id: take.id, recording_session_id: isPrerecorded ? take.source_session_id : session.session_id }}
           onOpenSync={(back) => onNavigate(`/sync-calibration?take=${encodeURIComponent(captureTakeId)}&return=${encodeURIComponent(back)}` as NavigatePath)}
-          onCreated={(job) => onNavigate(buildAnalysisProgressPath(job.id, returnParam ?? `/capture/${encodeURIComponent(session.session_id)}`), { replace: true })}
+          onCreated={(job) => onNavigate(buildAnalysisProgressPath(job.id, analysisReturnPath), { replace: true })}
         />}
       </section>
     </PageFrame>
