@@ -147,6 +147,10 @@ describe("VideoAnalysisCard detection labels", () => {
     video.currentTime=37;fireEvent.seeking(video);
     fireEvent.click(within(container).getByRole('button',{name:'B 机位'}));
     await waitFor(()=>expect(container.querySelector('video')?.getAttribute('src')).toBe('/b.mp4'));
+    // 新 video 先进入 DOM，挂事件监听的 effect 在下一个宏任务才运行。只等 src 时，
+    // CI 线程偶尔被挂起，下面的事件就会派发到还没挂上监听的元素，播放位置停在 0。
+    // effect 挂监听时会立即按待切换的时间定位，所以等到这个位置出现再派发事件。
+    await waitFor(()=>expect(container.querySelector('video')?.currentTime).toBeCloseTo(36.964,3));
     video=container.querySelector('video')!;
     Object.defineProperty(video,'duration',{configurable:true,value:600});
     fireEvent.loadedMetadata(video);fireEvent.seeked(video);
