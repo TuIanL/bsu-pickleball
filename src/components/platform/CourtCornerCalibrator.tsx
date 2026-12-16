@@ -487,6 +487,17 @@ export function CourtCornerCalibrator({
     setShowCalibrationDetails(false);
   }, [initialPoints, videoId, videoSrc]);
 
+  // 页面渲染较慢时，视频可能在挂进页面之前就读完了元数据：onLoadedMetadata 触发时 ref 还是空的，
+  // 不会跳到标定帧，之后也不会再触发，画面一直停在“正在读取可标定画面”。
+  // 挂载后（以及换视频后）补一次：元数据已就绪就按 onLoadedMetadata 的流程跳到标定帧。
+  useEffect(() => {
+    const video = calibrationVideoRef.current;
+    if (!video || video.readyState < HTMLMediaElement.HAVE_METADATA) return;
+    calibrationAutoSeekEnabledRef.current = true;
+    seekCalibrationVideo();
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- 只在视频源变化后补做一次
+  }, [videoSrc]);
+
   // 打开标定即自动触发一次自动标定（每个 videoId/ensureVideoId 仅一次）
   useEffect(() => {
     if (autoTriggeredRef.current) return;
