@@ -167,11 +167,17 @@ export function LibraryPage({ onNavigate }: LibraryPageProps) {
       // upload 的源视频删除在本次 catalog 迭代暂以「关联 job 删除」占位，避免误删源资产
     } catch (error) {
       if (isImport) {
-        const hasReferences = isAnalysisApiError(error) && error.status === 409
-          && getAnalysisApiErrorDetail(error)?.code === "analysis_references";
-        setDeleteError(hasReferences
-          ? "这条素材已有分析结果，请先删除分析结果再删除素材"
-          : "删除导入素材失败，请稍后重试");
+        const code = isAnalysisApiError(error) && error.status === 409
+          ? getAnalysisApiErrorDetail(error)?.code : undefined;
+        if (code === "analysis_references") {
+          setDeleteError("这条素材已有分析结果，请先删除分析结果再删除素材");
+        } else if (code === "storage_unavailable") {
+          setDeleteError("无法确认素材目录，请检查保存磁盘是否已连接、导入标记是否完整后重试");
+        } else if (code === "cleanup_failed") {
+          setDeleteError("副本未清理完成，请检查磁盘连接和写入权限后重试");
+        } else {
+          setDeleteError("删除导入素材失败，请稍后重试");
+        }
         return;
       }
       console.warn(`删除失败：${item.ref.sourceId}`, error);

@@ -78,10 +78,14 @@ describe("比赛库导入素材", () => {
     expect(updateSyncRecording).not.toHaveBeenCalled();
   });
 
-  it("删除时说明原文件不受影响，分析引用冲突时保留卡片并提示原因", async () => {
+  it.each([
+    ["analysis_references", "这条素材已有分析结果，请先删除分析结果再删除素材"],
+    ["storage_unavailable", "无法确认素材目录，请检查保存磁盘是否已连接、导入标记是否完整后重试"],
+    ["cleanup_failed", "副本未清理完成，请检查磁盘连接和写入权限后重试"],
+  ])("删除失败时保留卡片并提示原因 %s", async (code, message) => {
     const confirm = vi.spyOn(window, "confirm").mockReturnValue(true);
     vi.mocked(deletePrerecordedImport).mockRejectedValueOnce(new AnalysisApiError({
-      detail: { code: "analysis_references", message: "referenced" },
+      detail: { code, message },
       isNetworkError: false, message: "Conflict", path: "/api/prerecorded-imports", url: "/api/prerecorded-imports", status: 409,
     }));
 
@@ -94,7 +98,7 @@ describe("比赛库导入素材", () => {
     expect(confirm).toHaveBeenCalledWith("删除这条导入素材？只会删除系统里的副本和记录，原始视频文件不受影响。");
     expect(deletePrerecordedImport).toHaveBeenCalledWith(takeId);
     expect(deleteSyncRecording).not.toHaveBeenCalled();
-    expect((await screen.findByRole("alert")).textContent).toBe("这条素材已有分析结果，请先删除分析结果再删除素材");
+    expect((await screen.findByRole("alert")).textContent).toBe(message);
     expect(screen.getByText(importedDualSource.title)).toBeTruthy();
   });
 });

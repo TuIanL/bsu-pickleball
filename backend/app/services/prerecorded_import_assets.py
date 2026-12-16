@@ -277,8 +277,38 @@ def _delete_take_children(db: Session, take_id: str, track_ids: list[str]) -> No
             db.execute(delete(table).where(owned_filters[table]))
 
 
+def _delete_import_directory(take: CaptureTake) -> None:
+    """显式删除必须清理成功。保留归属标记到最后，允许中途失败后重试。"""
+    directory = owned_directory(take.storage_root, take.session_dir, take.id, take.source_session_id)
+    if directory is None:
+        logger.warning("跳过没有匹配导入标记或不在受管位置的 Take 目录：%s", take.session_dir)
+        raise ImportErrorDetail("storage_unavailable", "无法确认素材目录，请检查保存磁盘和导入标记后重试")
+
+    marker = directory / MARKER
+    try:
+        marker_data = marker.read_bytes()
+        for child in directory.iterdir():
+            if child == marker:
+                continue
+            if child.is_symlink() or not child.is_dir():
+                child.unlink()
+            else:
+                shutil.rmtree(child)
+        marker.unlink()
+        try:
+            directory.rmdir()
+        except OSError:
+            # 目录仍在时恢复标记，不重建离线目录或覆盖其它文件。
+            with marker.open("xb") as stream:
+                stream.write(marker_data)
+            raise
+    except OSError as exc:
+        logger.warning("无法清理导入 Take 目录：%s", directory, exc_info=True)
+        raise ImportErrorDetail("cleanup_failed", "副本未清理完成，请检查磁盘连接和写入权限后重试") from exc
+
+
 def delete_import(db: Session, settings: Settings, videos: VideoService, take_id: str) -> dict[str, str]:
-    """检查分析引用，提交业务删除，再撤销登记及清理受管副本。"""
+    """先验证数据库删除，再清理受管副本；清理失败时由会话回滚。"""
     take = get_imported_take(db, take_id)
     tracks = get_tracks_for_take(db, take.id)
     video_ids = {track.video_id for track in tracks if track.video_id}
@@ -291,7 +321,6 @@ def delete_import(db: Session, settings: Settings, videos: VideoService, take_id
                     video_ids.add(value)
     _check_analysis_jobs(settings, take, video_ids)
     _delete_take_children(db, take.id, [track.id for track in tracks])
-    storage_root, session_dir, source_key = take.storage_root, take.session_dir, take.source_session_id
     field_id = take.field_session_id
     db.delete(take)
     db.flush()
@@ -304,9 +333,10 @@ def delete_import(db: Session, settings: Settings, videos: VideoService, take_id
         field = db.get(FieldSession, field_id)
         if field is not None:
             db.delete(field)
+    db.flush()
+    _delete_import_directory(take)
     db.commit()
 
     for video_id in video_ids:
         videos.unregister_imported_media(video_id)
-    remove_owned_directory(storage_root, session_dir, take_id, source_key)
     return {"status": "deleted", "take_id": take_id}
