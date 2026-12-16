@@ -9,7 +9,8 @@ from __future__ import annotations
 
 import json
 import sqlite3
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Iterator
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
@@ -29,13 +30,33 @@ class AnalysisControlPlane:
         self.ensure_schema()
 
     def _connect(self) -> sqlite3.Connection:
+        """打开一个新连接；调用方负责关闭（ArtifactStore.transaction 直接使用）。"""
         connection = sqlite3.connect(self.path, timeout=30, isolation_level=None)
-        connection.row_factory = sqlite3.Row
-        apply_sqlite_pragmas(connection, self.path, journal_mode=self.journal_mode)
+        try:
+            connection.row_factory = sqlite3.Row
+            apply_sqlite_pragmas(connection, self.path, journal_mode=self.journal_mode)
+        except BaseException:
+            connection.close()
+            raise
         return connection
 
+    @contextmanager
+    def _connection(self) -> Iterator[sqlite3.Connection]:
+        """保留 sqlite3 的提交/回滚语义，并在离开时立即关闭连接。
+
+        `with sqlite3.connect(...)` 只结束事务、不关闭连接；Python 3.11 的连接对象自带
+        引用环，要等循环 GC 才释放文件句柄。Worker 默认每 0.5 秒轮询一次队列，句柄会越积越多；
+        从终端启动时上限只有 256，几个小时后就报 `unable to open database file` 并退出。
+        """
+        connection = self._connect()
+        try:
+            with connection:
+                yield connection
+        finally:
+            connection.close()
+
     def ensure_schema(self) -> None:
-        with self._connect() as connection:
+        with self._connection() as connection:
             from app.analysis_runtime.artifact_store import SCHEMA_SQL
 
             connection.executescript(SCHEMA_SQL)
@@ -155,14 +176,14 @@ class AnalysisControlPlane:
         )
 
     def upsert(self, payload: dict[str, Any]) -> None:
-        with self._connect() as connection:
+        with self._connection() as connection:
             connection.execute("BEGIN IMMEDIATE")
             self._upsert_in_connection(connection, payload)
             connection.execute("COMMIT")
 
     def insert_if_missing(self, payload: dict[str, Any]) -> bool:
         values = self._columns(payload)
-        with self._connect() as connection:
+        with self._connection() as connection:
             connection.execute("BEGIN IMMEDIATE")
             cursor = connection.execute(
                 """
@@ -179,13 +200,13 @@ class AnalysisControlPlane:
             return cursor.rowcount == 1
 
     def get(self, job_id: str) -> dict[str, Any] | None:
-        with self._connect() as connection:
+        with self._connection() as connection:
             row = connection.execute("SELECT * FROM analysis_jobs WHERE job_id = ?", (job_id,)).fetchone()
         return self._payload_from_row(row) if row is not None else None
 
     def get_cancel_state(self, job_id: str) -> tuple[str | None, str | None]:
         """Read only the fields needed by a hot-path cancellation check."""
-        with self._connect() as connection:
+        with self._connection() as connection:
             row = connection.execute(
                 "SELECT canonical_status, cancel_requested_at FROM analysis_jobs WHERE job_id = ?",
                 (job_id,),
@@ -195,7 +216,7 @@ class AnalysisControlPlane:
         return row["canonical_status"], row["cancel_requested_at"]
 
     def list(self) -> list[dict[str, Any]]:
-        with self._connect() as connection:
+        with self._connection() as connection:
             rows = connection.execute(
                 "SELECT * FROM analysis_jobs "
                 "ORDER BY COALESCE(updated_at, created_at) DESC, created_at DESC, job_id DESC"
@@ -212,7 +233,7 @@ class AnalysisControlPlane:
         require_worker_run_id: bool = False,
     ) -> dict[str, Any] | None:
         """在同一 SQLite transaction 内读取、校验、修改并写回一条任务。"""
-        with self._connect() as connection:
+        with self._connection() as connection:
             connection.execute("BEGIN IMMEDIATE")
             row = connection.execute("SELECT * FROM analysis_jobs WHERE job_id = ?", (job_id,)).fetchone()
             if row is None:
@@ -238,7 +259,7 @@ class AnalysisControlPlane:
 
     def mutate_next(self, selector: PayloadSelector, mutator: PayloadMutator) -> dict[str, Any] | None:
         """原子选择并修改一个 queued 任务，适合多个 Worker 竞争 claim。"""
-        with self._connect() as connection:
+        with self._connection() as connection:
             connection.execute("BEGIN IMMEDIATE")
             rows = connection.execute(
                 "SELECT * FROM analysis_jobs WHERE canonical_status = 'queued' "
@@ -258,14 +279,14 @@ class AnalysisControlPlane:
             return None
 
     def delete(self, job_id: str) -> bool:
-        with self._connect() as connection:
+        with self._connection() as connection:
             connection.execute("BEGIN IMMEDIATE")
             cursor = connection.execute("DELETE FROM analysis_jobs WHERE job_id = ?", (job_id,))
             connection.execute("COMMIT")
             return cursor.rowcount == 1
 
     def legacy_import_complete(self) -> bool:
-        with self._connect() as connection:
+        with self._connection() as connection:
             return connection.execute(
                 "SELECT 1 FROM analysis_control_meta WHERE meta_key = 'legacy_jobs_v1'"
             ).fetchone() is not None
@@ -277,7 +298,7 @@ class AnalysisControlPlane:
         startup cannot both scan and import the same legacy directory.
         """
         payloads = list(payloads)
-        with self._connect() as connection:
+        with self._connection() as connection:
             connection.execute("BEGIN IMMEDIATE")
             if not force and connection.execute(
                 "SELECT 1 FROM analysis_control_meta WHERE meta_key = 'legacy_jobs_v1'"
