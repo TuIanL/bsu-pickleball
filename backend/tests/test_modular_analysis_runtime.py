@@ -337,7 +337,7 @@ def test_api_preview_and_module_submission_share_contract(runtime, isolated_sett
     monkeypatch.setattr(mock_analysis,"_WORKER",None)
     monkeypatch.setattr(routes_analysis_modules,"jobs",lambda: jobs)
     client=TestClient(app)
-    req=request()
+    req=registered_request(runtime, monkeypatch, "web-video")
     preview=client.post("/api/analysis/plans/preview",json=req.model_dump(mode="json"))
     assert preview.status_code==200,preview.text
     assert preview.json()["plan_hash"]==runtime[2].plan(req).plan_hash
@@ -740,16 +740,17 @@ def test_queued_module_cancel_does_not_build_legacy_stages(runtime,isolated_sett
     assert inspect_run(jobs,job.id)["nodes"][0]["status"]=="canceled"
 
 
-def test_web_preview_hash_conflict_has_no_job(runtime, isolated_settings):
+def test_web_preview_hash_conflict_has_no_job(runtime, isolated_settings, monkeypatch):
     from app.analysis_runtime.service import submit
     jobs = module_jobs(runtime, isolated_settings)
     with pytest.raises(AnalysisRuntimeError) as error:
         submit(jobs, request(), metadata(), expected_plan_hash="stale")
     assert error.value.code == "plan_preview_stale"
     assert jobs.list() == []
-    plan = runtime[2].plan(request())
-    a = submit(jobs, request(), metadata(), expected_plan_hash=plan.plan_hash)
-    b = submit(jobs, request(), metadata(), expected_plan_hash=plan.plan_hash)
+    req = registered_request(runtime, monkeypatch, "web-video")
+    plan = runtime[2].plan(req)
+    a = submit(jobs, req, metadata(), expected_plan_hash=plan.plan_hash)
+    b = submit(jobs, req, metadata(), expected_plan_hash=plan.plan_hash)
     assert a.id == b.id
     assert a.analysisTargets == ["ball.detect"]
 
@@ -779,3 +780,118 @@ def test_runtime_status_preserves_catalog_and_disables_new_jobs(runtime, isolate
     with pytest.raises(AnalysisRuntimeError) as error:
         submit(jobs, request(), metadata())
     assert error.value.code == "modular_submission_disabled"
+
+
+def registered_request(runtime, monkeypatch, video_id):
+    store, _, _, source = runtime
+    from app.services.video_service import VIDEOS
+    monkeypatch.setitem(VIDEOS, video_id, SimpleNamespace(id=video_id, path=source.media_path))
+    prepared = source.model_copy(update={"source_id": "prepared-" + video_id, "video_id": video_id})
+    store.register_source(prepared)
+    return request(source_ids=[prepared.source_id])
+
+
+def test_cli_without_registry_never_reuses(runtime, isolated_settings):
+    from app.analysis_runtime.service import submit
+    jobs = module_jobs(runtime, isolated_settings)
+    runs = [submit(jobs, request(new_version=new), metadata()) for new in (False, False, True)]
+    assert len({j.id for j in runs}) == 3
+    assert all(j.previousJobId is None and j.analysisVersion == 1 for j in runs)
+
+
+def test_same_bytes_separate_jobs_shared_nodes(runtime, isolated_settings, monkeypatch):
+    from app.analysis_runtime.service import submit, inspect_run
+    jobs = module_jobs(runtime, isolated_settings)
+    a, b = [registered_request(runtime, monkeypatch, v) for v in ("A", "B")]
+    first = submit(jobs, a, metadata())
+    second = submit(jobs, b.model_copy(update={"new_version": True}), metadata())
+    assert first.planHash == second.planHash == runtime[2].plan(a).plan_hash
+    assert first.id != second.id and second.previousJobId is None and second.analysisVersion == 1
+    assert submit(jobs, b, metadata()).id == second.id
+    assert submit(jobs, a, metadata()).id == first.id
+    for job in (first, second):
+        payload = jobs.control_plane.get(job.id)
+        assert payload["recordingSourceSnapshot"]["videoId"] == job.videoId
+        assert payload["trustedArtifactLocation"]["jobId"] == job.id
+    calls = []
+    worker = make_worker(jobs, monkeypatch, calls)
+    for job in (first, second):
+        assert worker.run_job(job.id).canonicalStatus == "succeeded"
+    assert calls == ["ball.detect"]
+    assert inspect_run(jobs, first.id)["artifacts"] == inspect_run(jobs, second.id)["artifacts"]
+    version = submit(jobs, a.model_copy(update={"new_version": True}), metadata())
+    assert version.previousJobId == first.id and version.analysisVersion == 2
+    jobs.cancel(version.id)
+    assert submit(jobs, a, metadata()).id == first.id
+    assert submit(jobs, a.model_copy(update={"new_version": True}), metadata()).previousJobId == version.id
+
+
+def test_module_submit_atomic_by_source(runtime, isolated_settings, monkeypatch):
+    from concurrent.futures import ThreadPoolExecutor
+    from app.analysis_runtime.service import submit
+    jobs = module_jobs(runtime, isolated_settings)
+    a, b = [registered_request(runtime, monkeypatch, v) for v in ("A", "B")]
+    with monkeypatch.context() as patch:
+        original = jobs.control_plane._upsert_in_connection
+        def fail(connection, payload):
+            original(connection, payload)
+            raise RuntimeError("injected")
+        patch.setattr(jobs.control_plane, "_upsert_in_connection", fail)
+        with pytest.raises(RuntimeError, match="injected"):
+            submit(jobs, a, metadata())
+    assert jobs.list() == []
+    with runtime[0].read_connection() as connection:
+        assert connection.execute("SELECT COUNT(*) FROM analysis_plans").fetchone()[0] == 0
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        result = list(pool.map(lambda req: submit(jobs, req, metadata()), [a, b, a, b]))
+    assert result[0].id == result[2].id != result[1].id == result[3].id
+    assert len(jobs.list()) == 2
+
+
+def test_recording_plan_isolated_across_sessions(runtime, isolated_settings, isolated_database, monkeypatch):
+    from app.analysis_runtime.service import submit
+    from app.services import recording_source_service as lineage
+    from app.services.job_orchestration import JobStore
+    from app.services.storage_service import StorageService
+
+    jobs = module_jobs(runtime, isolated_settings)
+    req = registered_request(runtime, monkeypatch, "video")
+    monkeypatch.setattr(lineage, "get_settings", lambda: isolated_settings)
+    sessions = isolated_settings.resolved_recordings_dir / "sessions"
+    sessions.mkdir()
+    for sid in ("one", "two"):
+        root = sessions.parent / sid
+        root.mkdir()
+        (sessions / f"{sid}.json").write_text(json.dumps({
+            "session_id": sid, "video_id": "video", "session_dir": str(root),
+        }))
+    with isolated_database() as db:
+        def create(sid, new=False):
+            meta = metadata().model_copy(update={"recording_session_id": sid})
+            return submit(jobs, req.model_copy(update={"new_version": new}), meta, db=db)
+        first = create("one")
+        second = create("two")
+        assert first.planHash == second.planHash == runtime[2].plan(req).plan_hash
+        assert first.id != second.id and create("one").id == first.id
+        assert create("one", True).previousJobId == first.id
+        assert create("two", True).previousJobId == second.id
+    restarted = JobStore(StorageService(jobs.storage.settings))
+    for job, sid in [(first, "one"), (second, "two")]:
+        saved = restarted.get(job.id)
+        assert saved.recordingSourceSnapshot.sessionId == sid
+        assert saved.recordingSourceSnapshot.captureTakeId is None
+        assert restarted.storage.trusted_job_root(job.id) == sessions.parent / sid / "analysis" / job.id
+
+
+def test_cli_claimed_video_id_requires_registered_media(runtime, isolated_settings, monkeypatch, tmp_path):
+    from app.analysis_runtime.service import submit
+    from app.services.video_service import VIDEOS
+
+    jobs = module_jobs(runtime, isolated_settings)
+    req = registered_request(runtime, monkeypatch, "claimed")
+    verified = submit(jobs, req, metadata())
+    monkeypatch.setitem(VIDEOS, "claimed", SimpleNamespace(id="claimed", path=str(tmp_path / "different")))
+    other = submit(jobs, req, metadata())
+    version = submit(jobs, req.model_copy(update={"new_version": True}), metadata())
+    assert len({verified.id, other.id, version.id}) == 3
+    assert other.recordingSourceSnapshot.videoId is None and version.previousJobId is None

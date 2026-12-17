@@ -43,9 +43,15 @@ describe("task navigation context", () => {
     );
   });
 
+  it("returns imported jobs to their verified library item", () => {
+    expect(taskListPathForJob({ sourceStatus: "verified_recording",
+      sourceAssetRef: { kind: "prerecorded", sourceId: "ct_import" }, recordingSessionId: "hash" }))
+      .toBe("/library/prerecorded/ct_import");
+  });
+
   it("infers a multiview job as a dual-camera task when no query context exists", () => {
     window.history.replaceState({}, "", "/analysis/job-1");
-    expect(taskListPathForJob({ analysisKind: "multiview", recordingSessionId: "sync-1" })).toBe(
+    expect(taskListPathForJob({ sourceStatus: "verified_recording", sourceAssetRef: { kind: "sync_recording", sourceId: "sync-1" }, analysisKind: "multiview", recordingSessionId: "sync-1" })).toBe(
       "/analysis/tasks?source=sync_recording&session=sync-1",
     );
   });
@@ -149,28 +155,28 @@ describe("URL builder and return safety", () => {
 
 describe("resolveLibraryRefFromAnalysisJob", () => {
   it("resolves a multiview job to a sync_recording ref", () => {
-    expect(resolveLibraryRefFromAnalysisJob({ analysisKind: "multiview", recordingSessionId: "sync-1" })).toEqual({
+    expect(resolveLibraryRefFromAnalysisJob({ sourceStatus: "verified_recording", sourceAssetRef: { kind: "sync_recording", sourceId: "sync-1" }, analysisKind: "multiview", recordingSessionId: "sync-1" })).toEqual({
       kind: "sync_recording",
       sourceId: "sync-1",
     });
   });
 
-  it("resolves a capture-take-derived job to a sync_recording ref via metadata", () => {
-    expect(resolveLibraryRefFromAnalysisJob({ metadata: { recording_session_id: "sync-2", capture_take_id: "take-1" } })).toEqual({
+  it("resolves a capture-take-derived job to a sync_recording ref via the reverified projection", () => {
+    expect(resolveLibraryRefFromAnalysisJob({ sourceStatus: "verified_recording", sourceAssetRef: { kind: "sync_recording", sourceId: "sync-2" }, metadata: { recording_session_id: "sync-2", capture_take_id: "take-1" } })).toEqual({
       kind: "sync_recording",
       sourceId: "sync-2",
     });
   });
 
   it("resolves a recording session job to a recording ref", () => {
-    expect(resolveLibraryRefFromAnalysisJob({ recordingSessionId: "rec-1" })).toEqual({
+    expect(resolveLibraryRefFromAnalysisJob({ sourceStatus: "verified_recording", sourceAssetRef: { kind: "recording", sourceId: "rec-1" }, recordingSessionId: "rec-1" })).toEqual({
       kind: "recording",
       sourceId: "rec-1",
     });
   });
 
-  it("resolves a video-only job to an upload ref", () => {
-    expect(resolveLibraryRefFromAnalysisJob({ videoId: "vid-1" })).toEqual({
+  it("resolves a verified upload to an upload ref", () => {
+    expect(resolveLibraryRefFromAnalysisJob({ sourceStatus: "upload", sourceAssetRef: { kind: "upload", sourceId: "vid-1" }, videoId: "vid-1" })).toEqual({
       kind: "upload",
       sourceId: "vid-1",
     });

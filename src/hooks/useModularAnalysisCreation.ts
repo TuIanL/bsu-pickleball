@@ -3,9 +3,11 @@ import type { AnalysisJobSummary, AnalysisUploadMetadata } from "../types/report
 import type { ModuleDraft, ModulePlan, ModuleRequest, PreparedModuleSources } from "../types/analysisModules";
 import { initialModuleDraft, moduleRequest, type AnalysisCreationMode } from "../services/analysisModeConfig";
 import { createModuleJob, loadModuleCatalog, moduleError, prepareModuleModels, previewModulePlan } from "../services/analysisModuleClient";
+import { resolveLibraryRefFromAnalysisJob } from "../app/navigationContext";
 import { listAnalysisJobs } from "../services/analysisClient";
 
-export function useModularAnalysisCreation({ mode, sourceKey, prepare, metadata, onCreated }: {
+export function useModularAnalysisCreation({ mode, sourceKey, prepare, metadata, onCreated, recordingKind = "recording" }: {
+  recordingKind?: "recording" | "sync_recording" | "prerecorded";
   mode: AnalysisCreationMode; sourceKey: string; prepare: () => Promise<PreparedModuleSources>;
   metadata: AnalysisUploadMetadata; onCreated: (job: AnalysisJobSummary, sources: PreparedModuleSources) => void;
 }) {
@@ -19,7 +21,7 @@ export function useModularAnalysisCreation({ mode, sourceKey, prepare, metadata,
   const [operation, setOperation] = useState<{ scope: string; phase: string }>({ scope: "", phase: "" });
   const [error, setError] = useState("");
   const [uncertain, setUncertain] = useState(false);
-  const [history, setHistory] = useState<AnalysisJobSummary[]>([]);
+  const [candidates, setHistory] = useState<AnalysisJobSummary[]>([]);
   const generation = useRef(0);
   const pending = useRef(false);
   const scope = `${sourceKey}:${mode}`;
@@ -102,10 +104,19 @@ export function useModularAnalysisCreation({ mode, sourceKey, prepare, metadata,
   });
   const checkHistory = () => run("history", async (current) => {
     const jobs = await listAnalysisJobs();
-    if (current()) setHistory(jobs.filter((job) => job.analysisEngine === "modular_v1" && job.planHash === preview?.plan.plan_hash));
+    if (current()) setHistory(jobs);
+  });
+  const sessionId = prepared?.recording_session_id ?? metadata.recording_session_id;
+  const sourceId = recordingKind === "prerecorded"
+    ? metadata.capture_take_id
+    : sessionId ?? prepared?.sources.find(s => s.view_id === prepared.reference_view_id)?.video_id;
+  const history = candidates.filter(job => {
+    const ref = resolveLibraryRefFromAnalysisJob(job);
+    return plan && job.analysisEngine === "modular_v1" && job.planHash === plan.plan_hash
+      && ref?.kind === (sessionId ? recordingKind : "upload") && ref.sourceId === sourceId;
   });
   return { catalog, catalogError, reloadCatalog: () => setReload((n) => n + 1), draft, updateDraft, prepared, plan,
     validation, error, phase, busy, uncertain, history, targetsAvailable, prepareInputs, previewPlan, submit, checkHistory,
-    openHistoryJob: (job: AnalysisJobSummary) => { if (prepared) onCreated(job, prepared); },
+    openHistoryJob: (job: AnalysisJobSummary) => { if (prepared && history.includes(job)) onCreated(job, prepared); },
   };
 }

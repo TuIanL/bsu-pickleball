@@ -965,3 +965,28 @@ def test_delete_io_error_keeps_registration_and_allows_retry(env, monkeypatch, f
     assert env.inventory()[:3] == before
     assert env.client.delete(endpoint).status_code == 200
     env.assert_clean()
+
+
+def test_import_lineage_uses_verified_take_not_import_key(env):
+    from app.api.analysis_projection import SourceAssetRef, _current_ref
+    from app.services import recording_source_service as lineage
+    from app.services.analysis_job_record import RecordingSourceSnapshot
+
+    _, item = env.complete()
+    ids = item["registered_video_ids"]
+    with env.service.db() as db:
+        reg = lineage.registration(db, item["import_key"], item["take_id"], list(ids.values()))
+        snapshot = lineage.snapshot_for(reg, ids["cam_1"], lineage.registered_bindings(reg))
+        restored = RecordingSourceSnapshot.model_validate_json(snapshot.model_dump_json())
+        assert restored.sessionType == "prerecorded"
+        assert restored.sessionId == item["import_key"]
+        ref = SourceAssetRef.model_validate(_current_ref(restored, db))
+        assert ref.kind == "prerecorded" and ref.sourceId == item["take_id"]
+        track = db.query(CaptureTrack).filter_by(capture_take_id=item["take_id"], slot="cam_2").one()
+        track.video_id = None
+        db.flush()
+        assert _current_ref(restored, db) is None
+        db.rollback()
+        assert _current_ref(restored, db) == ref.model_dump()
+        (Path(item["session_dir"]) / MARKER).unlink()
+        assert _current_ref(restored, db) is None

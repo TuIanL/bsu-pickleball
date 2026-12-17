@@ -111,22 +111,29 @@ class ArtifactStore:
             connection.execute("INSERT INTO analysis_models VALUES (?,?) ON CONFLICT(implementation_id) DO UPDATE SET snapshot_json=excluded.snapshot_json",
                                (model.implementation_id, model.model_dump_json()))
 
-    def submit(self, plan: AnalysisPlan, job_payload: dict, *, new_version=False) -> dict:
+    def submit(self, plan: AnalysisPlan, job, *, new_version=False, db=None) -> dict:
+        from app.services.analysis_job_record import decode_record, record_payload
+        from app.services.recording_source_service import select_candidate
+
         verify_plan(plan)
         with self.transaction() as connection:
-            previous = connection.execute(
-                "SELECT j.payload_json FROM analysis_module_jobs m JOIN analysis_jobs j ON j.job_id=m.job_id WHERE m.plan_hash=? ORDER BY j.created_at DESC LIMIT 1",
-                (plan.plan_hash,)).fetchone()
-            if new_version and previous:
-                old = json.loads(previous[0])
-                job_payload.update(previousJobId=old["id"], analysisVersion=int(old.get("analysisVersion", 1))+1)
-            if not new_version:
-                row = connection.execute(
-                    "SELECT j.payload_json FROM analysis_module_jobs m JOIN analysis_jobs j ON j.job_id=m.job_id "
-                    "WHERE m.plan_hash=? AND j.canonical_status IN ('queued','running','succeeded') ORDER BY j.created_at LIMIT 1",
-                    (plan.plan_hash,)).fetchone()
-                if row:
-                    return json.loads(row[0])
+            rows = connection.execute(
+                "SELECT j.* FROM analysis_module_jobs m JOIN analysis_jobs j ON j.job_id=m.job_id "
+                "WHERE m.plan_hash=?", (plan.plan_hash,))
+            candidates = []
+            for row in rows:
+                try:
+                    prior = decode_record(self.control_plane._payload_from_row(row))
+                except (TypeError, ValueError):
+                    continue
+                if prior.analysisEngine == "modular_v1" and prior.planHash == plan.plan_hash:
+                    candidates.append(prior)
+            previous = select_candidate(candidates, job.recordingSourceSnapshot, db=db, all_states=new_version)
+            if previous and not new_version:
+                return record_payload(previous)
+            job_payload = record_payload(job)
+            if previous:
+                job_payload.update(previousJobId=previous.id, analysisVersion=previous.analysisVersion + 1)
             connection.execute("INSERT INTO analysis_plans VALUES (?,?,?)",
                                (plan.plan_id, plan.plan_hash, plan.model_dump_json()))
             self.control_plane._upsert_in_connection(connection, job_payload)

@@ -279,7 +279,7 @@ export function ReportPage({
             <p className="mt-3 text-sm font-semibold text-slate-500">
               {analysis.source === "demo"
                 ? "样例报告"
-                : `${job?.analysisMode === "limited" ? "有限真实分析" : "真实上传视频"} · ${analysis.metadata.matchTitle} · ${analysis.metadata.fileName} · ${analysis.reportId}`}
+                : `${job?.analysisMode === "limited" ? "有限真实分析" : job?.sourceStatus === "upload" ? "真实上传视频" : job?.sourceStatus === "verified_recording" ? "录制视频" : "来源未知"} · ${analysis.metadata.matchTitle} · ${analysis.metadata.fileName} · ${analysis.reportId}`}
             </p>
           </div>
           <div className="rounded-3xl border border-[var(--ui-brand)]/25 bg-[var(--ui-brand-solid)]/10 p-6">

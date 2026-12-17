@@ -148,14 +148,8 @@ class SingleViewAnalysisExecutor:
             clipEndMs=getattr(job, "clipEndMs", None),
             useRallyContext=(getattr(job, "rallyContextMode", "legacy") == "new"),
         )
-        storage = StorageService()
-        if job.metadata.capture_take_id:
-            storage.resolve_capture_job_root(job.id, job.metadata.capture_take_id)
-        elif job.metadata.session_dir:
-            try:
-                storage.register_capture_job(job.id, job.metadata.session_dir)
-            except Exception:
-                logger.warning("Unable to register capture artifact root for job %s", job.id, exc_info=True)
+        storage = getattr(self.store, "storage", None) or StorageService()
+        storage.resolve_capture_job_root(job.id, job.metadata.capture_take_id)
 
         pipeline = self.pipeline_factory(
             analysis_options={
@@ -255,7 +249,7 @@ class SegmentationPrerequisiteExecutor:
         from app.schemas.pipeline import AnalysisArtifacts
 
         now = datetime.now(UTC)
-        storage = StorageService()
+        storage = getattr(self.store, "storage", None) or StorageService()
         progress_callback(PipelineStageResult(id="segment", label="回合自动切分", status="active", detail="正在自动切分比赛回合", progress=10, started_at=now, public_message="正在自动切分比赛回合"))
         settings = get_settings()
         # Formal production flow always samples the authoritative CaptureTake
@@ -494,7 +488,7 @@ class MultiViewAnalysisExecutor:
         progress_callback: Callable[[object], None],
     ) -> AnalysisPipelineResult:
         parent = job
-        storage = StorageService()
+        storage = getattr(self.store, "storage", None) or StorageService()
         capture_take_id = parent.metadata.capture_take_id
         analysis_dir = _resolve_analysis_dir(storage, parent, capture_take_id)
         if analysis_dir is None:

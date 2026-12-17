@@ -33,6 +33,7 @@ vi.mock("../services/analysisClient", () => ({
   getVideoStreamUrl: mocks.getVideoStreamUrl,
   createMultiviewAnalysisJob: mocks.createMultiviewAnalysisJob,
   isAnalysisApiError: () => false,
+  ownershipErrorMessage: () => undefined,
   getFusedManifest: mocks.getFusedManifest,
   getFusionDiagnostics: mocks.getFusionDiagnostics,
 }));

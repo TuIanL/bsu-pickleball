@@ -79,7 +79,7 @@ describe("analysis task error states", () => {
   });
 
   it("returns a multiview failure to the dual-camera task list", async () => {
-    getAnalysisJob.mockResolvedValue({ ...failedJob(), analysisKind: "multiview", recordingSessionId: "sync-1" });
+    getAnalysisJob.mockResolvedValue({ ...failedJob(), sourceStatus: "verified_recording", sourceAssetRef: { kind: "sync_recording", sourceId: "sync-1" }, analysisKind: "multiview", recordingSessionId: "sync-1" });
     getAnalysisReport.mockResolvedValue(null);
     getAnalysisResult.mockResolvedValue(null);
     window.history.replaceState({}, "", "/analysis/job-failed");

@@ -2093,13 +2093,13 @@ class AnalysisPipeline:
 
             try:
                 if self.settings.enable_projection_debug_jsonl:
-                    debug_path = self.storage.outputs_dir / job_id / "projection_debug.jsonl"
+                    debug_path = self.storage._artifact_path(job_id, "projection_debug.jsonl")
                     debug_writer = ProjectionDebugWriter(debug_path)
                     debug_writer.open()
                     debug_minimap = MinimapVisualizer()
                 if self.settings.enable_projection_debug_overlay:
                     debug_overlay = ProjectionDebugOverlayWriter(
-                        self.storage.outputs_dir / job_id / "projection_debug_overlay.mp4",
+                        self.storage._artifact_path(job_id, "projection_debug_overlay.mp4"),
                         fps=fps, width=frame_width, height=frame_height,
                     )
                 while True:

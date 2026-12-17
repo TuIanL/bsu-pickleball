@@ -46,6 +46,9 @@ from app.services.multiview_acceptance import (
     timing_sidecar_path,
 )
 from app.services.metric_court_scene_service import MetricCourtSceneService
+from app.services.recording_source_service import (
+    child_source, registered_bindings, select_candidate, snapshot_for, verify_parent,
+)
 from app.services.storage_service import StorageService
 from app.services.sync_anchor_service import SyncAnchorAssetService, SyncAnchorNotFoundError
 from app.services.video_service import video_service
@@ -618,6 +621,7 @@ class MultiViewAnalysisCoordinator:
             child_metadata = parent.metadata.model_copy(
                 update={
                     "fileName": f"{parent.metadata.capture_take_id}_{view.viewId}.mp4",
+                    "videoId": view.videoId,
                     "camera_slot": view.viewId,
                     "camera_id": view.cameraId or view.viewId,
                 }
@@ -646,7 +650,9 @@ class MultiViewAnalysisCoordinator:
                 analysisKind="single_view",
                 segmentationRequired=False,
             )
-            child = self.store.create_job(child_payload)
+            child = self.store.create_job(
+                child_payload, source=child_source(parent, view), location_parent=parent,
+            )
             child = self.store.update(
                 child.id,
                 parentJobId=parent.id,
@@ -762,7 +768,12 @@ class MultiViewAnalysisCoordinator:
                         take_dir, view.cameraId or view.viewId, clip_start_ms, clip_end_ms, strict=True
                     )
 
+        registration = verify_parent(payload, reference_view)
+        source = snapshot_for(registration, reference_view.videoId, registered_bindings(registration))
+        payload = payload.model_copy(update={"metadata": payload.metadata.model_copy(
+            update={"recording_session_id": registration.session_id})})
         parent_payload = AnalysisJobCreate(
+            recording_session_id=registration.session_id,
             metadata=payload.metadata,
             # Parent 也要携带参考机位的真实输入，避免在 JobStore 初始化时被标记为 demo。
             # Parent 结果虽然由多视角 Composer 生成，但前端仍依赖这些字段判断真实任务。
@@ -793,10 +804,11 @@ class MultiViewAnalysisCoordinator:
             roster_hash=roster_hash if isinstance(roster_hash, str) else None,
             context_input_hash=context_input_hash if isinstance(context_input_hash, str) else None,
         )
-        if not parent_payload.requestNewVersion:
-            existing = self.store.find_by_signature(input_signature, config_signature)
-            if existing is not None:
-                return existing
+        existing = select_candidate(
+            self.store.find_all_by_signature(input_signature, config_signature), source,
+        )
+        if existing is not None and not parent_payload.requestNewVersion:
+            return existing
 
         context_kwargs: dict[str, object] = {}
         if context_plan:
@@ -809,7 +821,8 @@ class MultiViewAnalysisCoordinator:
                 "context_set_hash": None,
                 "context_status": None,
             }
-        parent = self.store.create_job(parent_payload, **context_kwargs)
+        parent = self.store.create_job(parent_payload, source=source, registration=registration,
+                                       previous=existing, **context_kwargs)
 
         # Parent id 只有在 JobStore 分配后才存在；现在才把预计算的、无副作用
         # context plan 固化到该 Parent。这样签名先包含 context，持久化又不会
@@ -956,7 +969,7 @@ class MultiViewAnalysisCoordinator:
                     parent = self.store.get(parent.id) or parent
                 logger.info("复用正式回合切分 %s → Parent %s", reused_run.id, parent.id)
                 return parent
-            prerequisite = self.store.create_job(prerequisite_payload)
+            prerequisite = self.store.create_job(prerequisite_payload, source=source, registration=registration)
             prerequisite = self.store.update(
                 prerequisite.id,
                 parentJobId=parent.id,
@@ -1021,6 +1034,7 @@ class MultiViewAnalysisCoordinator:
             child_metadata = payload.metadata.model_copy(
                 update={
                     "fileName": f"{payload.metadata.capture_take_id}_{view.viewId}.mp4",
+                    "videoId": view.videoId,
                     "camera_slot": view.viewId,
                     "camera_id": view.cameraId or view.viewId,
                 }
@@ -1044,7 +1058,9 @@ class MultiViewAnalysisCoordinator:
                 useRallyContext=payload.useRallyContext,
                 analysisKind="single_view",
             )
-            child = self.store.create_job(child_payload)
+            child = self.store.create_job(
+                child_payload, source=child_source(parent, view), location_parent=parent,
+            )
             self.store.update(
                 child.id,
                 parentJobId=parent.id,

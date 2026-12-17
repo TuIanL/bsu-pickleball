@@ -55,7 +55,9 @@ interface LibraryItemWorkspaceProps {
 }
 
 export function LibraryItemWorkspace({ kind, sourceId, view, analysisJobId, querySearch = "", onNavigate }: LibraryItemWorkspaceProps) {
-  const [item, setItem] = useState<LibraryItemViewModel | null>(null);
+  const [loadedItem, setItem] = useState<LibraryItemViewModel | null>(null);
+  const item = loadedItem?.ref.kind === kind && loadedItem.ref.sourceId === sourceId ? loadedItem : null;
+  const [invalidRef, setInvalidRef] = useState<LibraryItemRef | null>(null);
   const [loading, setLoading] = useState(true);
   const [reloadToken, setReloadToken] = useState(0);
 
@@ -102,19 +104,22 @@ export function LibraryItemWorkspace({ kind, sourceId, view, analysisJobId, quer
       const snap = getAnalysisRuntimeSnapshot(jobId);
       if (!snap) return;
       const terminal = !["uploaded", "queued", "processing"].includes(snap.status);
-      if (terminal) {
+      const matches = snap.sourceAssetRef?.kind === current.ref.kind && snap.sourceAssetRef.sourceId === current.ref.sourceId;
+      if (!matches || terminal) {
         unwatchAnalysisJob(jobId, true);
         const itemRef2 = itemRef.current;
         if (itemRef2) {
           void resolveLibraryItemByRef(itemRef2.ref)
             .then((fresh) => {
-              if (fresh) setItem(fresh);
+              if (fresh && itemRef.current?.ref === itemRef2.ref) setItem(fresh);
             })
             .catch(() => undefined);
         }
       }
       setItem((prev) =>
-        prev ? { ...prev, analysisProgress: snap.progress, analysisStage: snap.stage } : prev,
+        prev?.activeAnalysisJobId !== jobId ? prev : matches
+          ? { ...prev, analysisProgress: snap.progress, analysisStage: snap.stage }
+          : { ...prev, activeAnalysisJobId: undefined, analysisProgress: undefined, analysisStage: undefined },
       );
     });
   }, []);
@@ -124,6 +129,8 @@ export function LibraryItemWorkspace({ kind, sourceId, view, analysisJobId, quer
     () => (item ? resolveSelectedAnalysisJob(item, requestedAnalysisJobId) : null),
     [item, requestedAnalysisJobId],
   );
+  if (selection?.invalidRequestedJob && invalidRef !== ref) setInvalidRef(ref);
+  if (invalidRef && (invalidRef !== ref || selection?.explicit)) setInvalidRef(null);
   const selectedJobId = selection?.selectedJobId;
   const selectedJob = selection?.selectedJob;
   const [manifestState, setManifestState] = useState<{
@@ -168,10 +175,10 @@ export function LibraryItemWorkspace({ kind, sourceId, view, analysisJobId, quer
 
   // 非法 view：修正 URL 回到 overview，避免 URL/UI 二次不一致
   useEffect(() => {
-    if (item && !selection?.moduleJobId && view !== "overview" && resolution === "invalid") {
+    if (item && !selection?.invalidRequestedJob && !selection?.moduleJobId && view !== "overview" && resolution === "invalid") {
       onNavigate(buildLibraryWorkspacePath(ref, { view: "overview", search: querySearch }), { replace: true });
     }
-  }, [item, resolution, view, ref, querySearch, onNavigate, selection?.moduleJobId]);
+  }, [item, resolution, view, ref, querySearch, onNavigate, selection?.moduleJobId, selection?.invalidRequestedJob]);
 
   // Fail closed: invalid/cross-material/internal/deleted IDs are never used to load artifacts.
   useEffect(() => {
@@ -236,6 +243,9 @@ export function LibraryItemWorkspace({ kind, sourceId, view, analysisJobId, quer
             {item.cameraSetup ? ` · ${item.cameraSetup === "dual" ? "双摄" : "单摄"}` : ""}
             {item.startedAt ? ` · ${new Date(item.startedAt).toLocaleString("zh-CN", { hour12: false })}` : ""}
           </p>
+          {invalidRef === ref && (
+            <p role="status" className="mt-2 text-sm">所选任务不存在或无法确认属于此素材，仅显示本素材的分析。</p>
+          )}
           {selection?.explicit && selectedJobId !== item.primaryResultAnalysisJobId ? (
             <div className="mt-3 flex flex-wrap items-center gap-2 text-xs font-bold text-[var(--capture-status-processing,#8a570e)]">
               <span>正在查看历史分析版本</span>

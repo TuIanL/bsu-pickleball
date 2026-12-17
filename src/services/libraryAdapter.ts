@@ -1,3 +1,4 @@
+import { resolveLibraryRefFromAnalysisJob } from "../app/navigationContext";
 /**
  * Library 统一投影层（libraryAdapter）
  *
@@ -148,7 +149,7 @@ function toAnalysisJobViews(jobs: AnalysisJobSummary[]): LibraryAnalysisJobView[
     id: j.id,
     analysisEngine: j.analysisEngine,
     analysisTargets: j.analysisTargets,
-    cameraSlot: j.cameraSlot ?? j.metadata.camera_slot,
+    cameraSlot: j.cameraSlot,
     status: j.status,
     analysisKind: j.analysisKind,
     executionMode: j.executionMode,
@@ -311,25 +312,21 @@ function selectLibraryAnalysisState(jobs: AnalysisJobSummary[]): LibraryAnalysis
 
 // ── 归属判定 ──
 function jobBelongsToRecording(job: AnalysisJobSummary, rec: RecordingSession): boolean {
-  const sessionId = job.recordingSessionId ?? job.metadata?.recording_session_id;
-  if (sessionId && sessionId === rec.session_id) return true;
-  return Boolean(
-    rec.capture_take_id && job.metadata?.capture_take_id && job.metadata.capture_take_id === rec.capture_take_id,
-  );
+  const ref = resolveLibraryRefFromAnalysisJob(job);
+  return ref?.kind === "recording" && ref.sourceId === rec.session_id;
 }
 
 function jobBelongsToVideo(job: AnalysisJobSummary, video: VideoMetadata): boolean {
-  // 仅当 job 未归属到任何 recording / sync 时，才视为 upload 拥有
-  return Boolean(job.videoId && job.videoId === video.id);
+  const ref = resolveLibraryRefFromAnalysisJob(job);
+  return ref?.kind === "upload" && ref.sourceId === video.id;
 }
 
 function projectPrerecordedImport(source: ImportedDualSource, jobs: AnalysisJobSummary[]): LibraryItemViewModel {
-  const parents = newestFirst(jobs.filter((job) =>
-    job.metadata.capture_take_id === source.take_id
-    && job.analysisKind === "multiview"
-    && !isInternalChild(job)
-    && !job.parentJobId,
-  ));
+  const parents = newestFirst(jobs.filter((job) => {
+    const ref = resolveLibraryRefFromAnalysisJob(job);
+    return ref?.kind === "prerecorded" && ref.sourceId === source.take_id
+      && job.analysisKind === "multiview" && !isInternalChild(job) && !job.parentJobId;
+  }));
   const selection = selectLibraryAnalysisState(parents);
   const { cam_1, cam_2 } = source.registered_video_ids;
   return {
@@ -500,13 +497,8 @@ export async function buildLibraryItems(
   }
 
   // upload：来自 video catalog，且其 job 不得属于 recording / sync
-  const allSessions = [...syncRecords, ...recordings.filter((r) => r.status !== "recording")];
   for (const video of videos.filter((v) => v.source === "upload" || v.source === undefined)) {
-    const owned = jobs.filter(
-      (job) => jobBelongsToVideo(job, video)
-        && !allSessions.some((s) => "session_id" in s && jobBelongsToRecording(job, s as RecordingSession))
-        && !allSessions.some((s) => "session_id" in s && isAnalysisJobForSyncRecording(job, s as SyncRecordingSession)),
-    );
+    const owned = jobs.filter((job) => jobBelongsToVideo(job, video));
     const publicOwned = owned.filter((j) => !isInternalChild(j));
     const selection = selectLibraryAnalysisState(owned);
     const requiredAction = !selection.primaryAnalysisJobId && !selection.activeAnalysisJobId ? "start_analysis" : undefined;
@@ -561,7 +553,7 @@ export async function resolveLibraryItemByRef(ref: LibraryItemRef): Promise<Libr
 
   if (ref.kind === "sync_recording") {
     const sync = await getSyncRecordingSafe(ref.sourceId);
-    if (!sync) return null;
+    if (!sync || sync.session_id !== ref.sourceId) return null;
     const owned = jobs.filter((job) => isAnalysisJobForSyncRecording(job, sync));
     const multiviewParents = owned.filter((j) => j.analysisKind === "multiview" && !isInternalChild(j));
     const titleJob = newestFirst(multiviewParents)[0] ?? newestFirst(owned.filter((j) => !isInternalChild(j)))[0];
@@ -612,7 +604,7 @@ export async function resolveLibraryItemByRef(ref: LibraryItemRef): Promise<Libr
 
   if (ref.kind === "recording") {
     const rec = await getRecordingSafe(ref.sourceId);
-    if (!rec) return null;
+    if (!rec || rec.session_id !== ref.sourceId) return null;
     const owned = jobs.filter((job) => jobBelongsToRecording(job, rec));
     const publicOwned = owned.filter((j) => !isInternalChild(j));
     const titleJob = newestFirst(publicOwned)[0];
@@ -657,9 +649,8 @@ export async function resolveLibraryItemByRef(ref: LibraryItemRef): Promise<Libr
   // upload：从 catalog 中按 id 定位；不依赖从 Job 反推（D5）
   const videos = await safeList(listVideosCatalog);
   const video = videos.find((v) => v.id === ref.sourceId);
-  if (!video) return null;
-  const allSessions: RecordingSession[] = [];
-  const owned = jobs.filter((job) => jobBelongsToVideo(job, video) && !allSessions.some((s) => jobBelongsToRecording(job, s)));
+  if (!video || (video.source && video.source !== "upload")) return null;
+  const owned = jobs.filter((job) => jobBelongsToVideo(job, video));
   const publicOwned = owned.filter((j) => !isInternalChild(j));
   const selection = selectLibraryAnalysisState(owned);
   const requiredAction = !selection.primaryAnalysisJobId && !selection.activeAnalysisJobId ? "start_analysis" : undefined;

@@ -35,7 +35,7 @@ describe("analysis job compatibility", () => {
     window.localStorage.clear();
   });
 
-  it("normalizes legacy recording metadata without requiring top-level fields", async () => {
+  it("keeps legacy metadata readable without inferring ownership", async () => {
     const legacyJob = {
       id: "job-legacy-recording",
       status: "completed",
@@ -67,8 +67,10 @@ describe("analysis job compatibility", () => {
 
     const [job] = await listAnalysisJobs();
 
-    expect(job.recordingSessionId).toBe("rec-legacy");
-    expect(job.cameraSlot).toBe("cam_2");
+    expect(job.recordingSessionId).toBeUndefined();
+    expect(job.cameraSlot).toBeUndefined();
+    expect(job.sourceStatus).toBe("unknown");
+    expect(job.sourceAssetRef).toBeNull();
     expect(job.metadata.recording_session_id).toBe("rec-legacy");
     expect(job.metadata.camera_slot).toBe("cam_2");
   });

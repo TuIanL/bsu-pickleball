@@ -4,6 +4,7 @@ from __future__ import annotations
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.orm import Session
 from app.database import get_db
+from app.api.analysis_projection import AnalysisRoute, PublicJob, PublicManifest, public_artifact, public_job, public_json
 from pydantic import BaseModel, Field
 
 from app.analysis_runtime.contracts import AnalysisRequest
@@ -11,7 +12,7 @@ from app.analysis_runtime.hashing import AnalysisRuntimeError
 from app.analysis_runtime.registry import builtin_registry
 from app.analysis_runtime.service import artifact_store, inspect_run, planner, resume
 
-router = APIRouter(prefix="/api/analysis", tags=["analysis-modules"])
+router = APIRouter(prefix="/api/analysis", tags=["analysis-modules"], route_class=AnalysisRoute)
 
 
 def jobs():
@@ -20,8 +21,7 @@ def jobs():
     return mock_analysis._JOB_STORE
 
 
-def public(value):
-    from app.services.analysis_run_trace import redact_public_strings
+def public(value, *, artifact=False, diagnostic=False):
     # 公共入口不包含内部异常原文/栈，即使其中没有文件路径。
     def scrub(item):
         if isinstance(item, list):
@@ -29,11 +29,12 @@ def public(value):
         if isinstance(item, dict):
             return {k: scrub(v) for k, v in item.items() if k not in {"internal_message", "diagnostics", "internalErrorMessage", "media_path", "timing_path", "sidecar_path"}}
         return item
-    return redact_public_strings(scrub(value))
+    clean = scrub(value)
+    return public_artifact(clean) if artifact else public_json(clean, diagnostic=diagnostic)
 
 
 def runtime_error(exc):
-    return HTTPException(status_code=400, detail={"code": exc.code, "message": "模块请求无法执行，请检查参数或准备状态", "details": public(exc.details)})
+    return HTTPException(status_code=400, detail={"code": exc.code, "message": "模块请求无法执行，请检查参数或准备状态", "details": public(exc.details, diagnostic=True)})
 
 
 class SourcePreparation(BaseModel):
@@ -93,22 +94,23 @@ def preview(request: AnalysisRequest, db: Session = Depends(get_db)):
         raise runtime_error(exc) from exc
 
 
-@router.get("/jobs/{job_id}/manifest")
+@router.get("/jobs/{job_id}/manifest", response_model=PublicManifest)
 def read_manifest(job_id: str):
     try:
-        return public(inspect_run(jobs(), job_id))
+        data = inspect_run(jobs(), job_id)
+        return public(data)
     except AnalysisRuntimeError as exc:
         raise HTTPException(404, detail={"code": exc.code, "message": "Module manifest not found"}) from exc
 
 
-@router.post("/jobs/{job_id}/resume")
+@router.post("/jobs/{job_id}/resume", response_model=PublicJob)
 def resume_module(job_id: str):
     try:
         result = resume(jobs(), job_id)
         from app.services import mock_analysis
         if mock_analysis._WORKER is not None:
             mock_analysis._WORKER.notify()
-        return public(result.model_dump(mode="json"))
+        return public_job(result)
     except AnalysisRuntimeError as exc:
         raise runtime_error(exc) from exc
 
@@ -123,5 +125,5 @@ def read_artifact(artifact_id: str, content: bool = Query(default=False)):
     if content:
         if availability != "available":
             raise HTTPException(409, detail={"code": availability, "message": "Artifact unavailable"})
-        return public(artifacts.payload(manifest.ref))
+        return public(artifacts.payload(manifest.ref), artifact=True)
     return public({"manifest": manifest.model_dump(mode="json"), "availability": availability})

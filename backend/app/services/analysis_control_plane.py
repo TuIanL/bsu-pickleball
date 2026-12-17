@@ -146,6 +146,16 @@ class AnalysisControlPlane:
         return payload
 
     def _upsert_in_connection(self, connection: sqlite3.Connection, payload: dict[str, Any]) -> None:
+        # Protect write-once fields even for legacy save/cancel/retry writers.
+        row = connection.execute("SELECT payload_json FROM analysis_jobs WHERE job_id=?",
+                                 (payload["id"],)).fetchone()
+        if row:
+            original = json.loads(row[0])
+            for key in ("recordingSourceSnapshot", "trustedArtifactLocation", "invalidLineage"):
+                if key in original:
+                    payload[key] = original[key]
+                else:
+                    payload.pop(key, None)
         connection.execute(
             """
             INSERT INTO analysis_jobs (
@@ -283,6 +293,8 @@ class AnalysisControlPlane:
             connection.execute("BEGIN IMMEDIATE")
             cursor = connection.execute("DELETE FROM analysis_jobs WHERE job_id = ?", (job_id,))
             connection.execute("COMMIT")
+            from app.services.job_artifact_location import invalidate_job
+            invalidate_job(job_id)
             return cursor.rowcount == 1
 
     def legacy_import_complete(self) -> bool:

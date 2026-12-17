@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { requestJson, normalizeAnalysisJobSummary, rememberAnalysisJob, isAnalysisApiError } from "./analysisClient";
+import { requestJson, normalizeAnalysisJobSummary, rememberAnalysisJob, ownershipErrorMessage, isAnalysisApiError } from "./analysisClient";
 import { analysisJobSummarySchema } from "./analysisClientSchemas";
 import { capabilitySchema, sourceSchema, preparedSourcesSchema, modulePlanSchema } from "../types/analysisModules";
 import type { ModuleRequest, PreparedModuleSources } from "../types/analysisModules";
@@ -35,13 +35,14 @@ export function moduleError(error: unknown): { code?: string; message: string; u
   if (isAnalysisApiError(error)) {
     let detail: { code?: string; details?: { implementation_id?: string } } = {};
     try { detail = JSON.parse(error.backendDetail ?? "{}"); } catch { /* Non-JSON transport error. */ }
+    const code = error.errorCode ?? detail.code;
     const messages: Record<string, string> = {
       preparation_required: `所需来源或模型尚未准备${detail.details?.implementation_id ? `：${detail.details.implementation_id}` : ""}，请检查模型环境后重新准备。`,
       authoritative_sync_required: "双摄需要有效同步确认，请前往同步工作台。",
       source_binding_stale: "来源或同步已变化，请重新准备并预览。", plan_preview_stale: "执行计划已变化，请重新准备并预览。",
       modular_submission_disabled: "当前服务已关闭专项分析创建。", capability_not_implemented: "当前服务尚未实现所选能力。",
     };
-    return { code: detail.code, message: messages[detail.code ?? ""] ?? error.backendDetail ?? "连接分析服务失败，请重试。", uncertain: error.isNetworkError || (error.status ?? 0) >= 500 };
+    return { code, message: ownershipErrorMessage(error) ?? messages[code ?? ""] ?? error.backendDetail ?? "连接分析服务失败，请重试。", uncertain: error.isNetworkError || (error.status ?? 0) >= 500 };
   }
   return { message: error instanceof Error ? error.message : "请求失败，请重试。", uncertain: false };
 }

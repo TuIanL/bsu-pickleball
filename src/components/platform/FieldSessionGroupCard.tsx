@@ -1,12 +1,13 @@
 import { useState } from "react";
 import { ChevronDown, ChevronRight, Trash2 } from "lucide-react";
-import type { FieldSession, RecordingSession } from "../../types/report";
+import type { AnalysisJobSummary, FieldSession, RecordingSession } from "../../types/report";
 import type { NavigateFn } from "../../app/navigationTypes";
 import { RecordingTaskCard } from "./RecordingTaskCard";
 
 interface FieldSessionGroupCardProps {
   fieldSession: FieldSession | null;
   recordings: RecordingSession[];
+  jobs?: AnalysisJobSummary[];
   onNavigate: NavigateFn;
   onRefresh: () => void;
   onPlay: (session: RecordingSession) => void;
@@ -39,6 +40,7 @@ function formatGroupTime(iso?: string): string {
 export function FieldSessionGroupCard({
   fieldSession,
   recordings,
+  jobs,
   onNavigate,
   onRefresh,
   onPlay,
@@ -140,6 +142,7 @@ export function FieldSessionGroupCard({
               <RecordingTaskCard
                 key={session.session_id}
                 session={session}
+                jobs={jobs}
                 onNavigate={onNavigate}
                 onRefresh={onRefresh}
                 onPlay={onPlay}

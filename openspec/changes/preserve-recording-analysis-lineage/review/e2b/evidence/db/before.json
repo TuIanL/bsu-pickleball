@@ -1,0 +1,92 @@
+{
+  "job-active-a": {
+    "canonical_status": "queued",
+    "payload_sha256": "422ae7b426e761c05ecefb2b99bcc1fa9ade12432e1598a233f29dc42b33875e",
+    "metadata.recording_session_id": "session-a",
+    "metadata.capture_take_id": "take-a",
+    "previousJobId": "job-done-a",
+    "recordingSourceSnapshot": {
+      "kind": "recording",
+      "sessionType": "recording",
+      "sessionId": "session-a",
+      "videoId": "video-a",
+      "captureTakeId": "take-a",
+      "cameraSlot": null,
+      "viewBindings": [],
+      "provenance": "verified_declared",
+      "declaredBy": "web",
+      "fingerprint": "e6de666d2cf7c4b428cc7df6f58ec1a8953f410208ca1d3761f79912dd311e22"
+    },
+    "trustedArtifactLocation": {
+      "storageId": "take:take-a",
+      "relativeKey": "analysis/job-active-a",
+      "jobId": "job-active-a",
+      "sourceFingerprint": "e6de666d2cf7c4b428cc7df6f58ec1a8953f410208ca1d3761f79912dd311e22",
+      "rootDigest": "9ac7a583aad3d1384001075a4ceaab977ec9a3660079f45c8899bddd327e5002",
+      "volumeId": "system"
+    }
+  },
+  "job-conflict": {
+    "canonical_status": "succeeded",
+    "payload_sha256": "fd0f8c525dc179bd1c73628db0dc710663a570543040f6514ab231929df1ca8c",
+    "metadata.recording_session_id": "session-b",
+    "metadata.capture_take_id": null,
+    "previousJobId": null,
+    "recordingSourceSnapshot": null,
+    "trustedArtifactLocation": null
+  },
+  "job-done-a": {
+    "canonical_status": "succeeded",
+    "payload_sha256": "3aa986b4a2f99462ff3dfc01037be35f8d715ba7bef48e6194aa46e0d573fa3a",
+    "metadata.recording_session_id": "session-a",
+    "metadata.capture_take_id": "take-a",
+    "previousJobId": null,
+    "recordingSourceSnapshot": {
+      "kind": "recording",
+      "sessionType": "recording",
+      "sessionId": "session-a",
+      "videoId": "video-a",
+      "captureTakeId": "take-a",
+      "cameraSlot": null,
+      "viewBindings": [],
+      "provenance": "verified_declared",
+      "declaredBy": "web",
+      "fingerprint": "e6de666d2cf7c4b428cc7df6f58ec1a8953f410208ca1d3761f79912dd311e22"
+    },
+    "trustedArtifactLocation": {
+      "storageId": "take:take-a",
+      "relativeKey": "analysis/job-done-a",
+      "jobId": "job-done-a",
+      "sourceFingerprint": "e6de666d2cf7c4b428cc7df6f58ec1a8953f410208ca1d3761f79912dd311e22",
+      "rootDigest": "9ac7a583aad3d1384001075a4ceaab977ec9a3660079f45c8899bddd327e5002",
+      "volumeId": "system"
+    }
+  },
+  "job-done-b": {
+    "canonical_status": "succeeded",
+    "payload_sha256": "c54e1cd469e9b8c9805a74ff20826256b188992d03cda30079ff1436f201ca89",
+    "metadata.recording_session_id": "session-b",
+    "metadata.capture_take_id": "take-b",
+    "previousJobId": null,
+    "recordingSourceSnapshot": {
+      "kind": "recording",
+      "sessionType": "recording",
+      "sessionId": "session-b",
+      "videoId": "video-b",
+      "captureTakeId": "take-b",
+      "cameraSlot": null,
+      "viewBindings": [],
+      "provenance": "verified_declared",
+      "declaredBy": "web",
+      "fingerprint": "ef855252e78ff906d04a7394048039a228c33571d48a57a72457f2aca5e66897"
+    },
+    "trustedArtifactLocation": {
+      "storageId": "take:take-b",
+      "relativeKey": "analysis/job-done-b",
+      "jobId": "job-done-b",
+      "sourceFingerprint": "ef855252e78ff906d04a7394048039a228c33571d48a57a72457f2aca5e66897",
+      "rootDigest": "052970106a4283061db52442262cca5b5209391da68027823063cc2e75b8c701",
+      "volumeId": "system"
+    }
+  }
+}

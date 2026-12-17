@@ -157,6 +157,7 @@ class AnalysisRunTraceStatus(BaseModel):
 class AnalysisUploadMetadata(BaseModel):
     """上传分析时附带的比赛元信息（前端填写/自动生成）。"""
 
+    videoId: str | None = Field(None, exclude_if=lambda value: value is None)
     fileName: str
     fileSize: int | None = None
     sourceFps: float | None = Field(default=None, gt=0, le=240)
@@ -265,6 +266,7 @@ class AnalysisJobCreate(BaseModel):
     captureSegmentId: str | None = None
     segmentVersion: int | None = None
     recording_session_id: str | None = None
+    capture_take_id: str | None = None
     camera_slot: Literal["cam_1", "cam_2"] | None = None
     # 任务级推理开关：None 表示沿用后端全局配置（enable_model_inference / enable_pose_inference）
     enableModelInference: bool | None = None

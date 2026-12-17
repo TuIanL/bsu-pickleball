@@ -549,6 +549,11 @@ def _patched_coordinator(monkeypatch, tmp_path):
             tmp_dir=tmp_path / "tmp",
         )
     )
+    from app.services.recording_source_service import Registration
+    monkeypatch.setattr(mc, "verify_parent", lambda payload, ref: Registration(
+        "sync_recording", "sync_test", payload.metadata.capture_take_id,
+        {"cam_1": "v1", "cam_2": "v2"}, {"cam_1": "camera-a", "cam_2": "camera-b"}, {}, None, None,
+    ))
     monkeypatch.setattr(mc, "preflight_multiview", lambda payload, **kwargs: mc.PreflightResult(ok=True))
     monkeypatch.setattr(mc, "_check_capture_take_dir", lambda _take_id: str(tmp_path / "take"))
     (tmp_path / "take").mkdir()

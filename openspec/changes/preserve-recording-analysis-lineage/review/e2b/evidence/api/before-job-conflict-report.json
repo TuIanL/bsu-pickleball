@@ -1,0 +1,392 @@
+{
+  "request": "GET /api/analysis/jobs/job-conflict/report",
+  "status": 200,
+  "body": {
+    "metadata": {
+      "fileName": "session-a.mp4",
+      "fileSize": null,
+      "sourceFps": null,
+      "matchTitle": "Conflict",
+      "venue": "fixture",
+      "matchDate": "2026-12-13",
+      "matchFormat": "doubles",
+      "cameraAngle": "baseline",
+      "athleteLabel": "Demo",
+      "level": "Demo",
+      "recording_session_id": null,
+      "capture_take_id": null,
+      "camera_slot": null
+    },
+    "version": "analysis-report-v1",
+    "source": "demo",
+    "jobId": "job-conflict",
+    "reportId": "PV-CONFLICT",
+    "generatedAt": "2026-12-15T08:50:00.795963+00:00",
+    "match": {
+      "title": "Conflict",
+      "subtitle": "双打训练样本 · Demo",
+      "date": "2026-12-13",
+      "venue": "fixture",
+      "teams": "荧光队 对阵 蓝队",
+      "score": "11 - 8",
+      "currentRally": "移动轨迹样本",
+      "currentTime": "08:42",
+      "duration": "12:16"
+    },
+    "session": {
+      "athlete": "Demo",
+      "venue": "fixture",
+      "date": "2026-12-13",
+      "level": "Demo",
+      "reportId": "PV-CONFLICT",
+      "summary": "本次样例聚焦人员移动、站位覆盖和回位节奏，用于展示当前保留的视觉分析工作流。",
+      "metrics": [],
+      "landingPoints": [],
+      "routes": [],
+      "movementPath": [
+        {
+          "x": 50.0,
+          "y": 83.0
+        },
+        {
+          "x": 38.0,
+          "y": 74.0
+        },
+        {
+          "x": 31.0,
+          "y": 66.0
+        },
+        {
+          "x": 44.0,
+          "y": 58.0
+        },
+        {
+          "x": 63.0,
+          "y": 64.0
+        },
+        {
+          "x": 54.0,
+          "y": 81.0
+        }
+      ],
+      "rallies": []
+    },
+    "dashboardMetrics": [
+      {
+        "id": "overall",
+        "icon": "activity",
+        "label": "综合表现评分",
+        "value": "82",
+        "detail": "移动覆盖抵消了后段网前站位波动",
+        "trend": "较上场 +8%",
+        "direction": "up",
+        "progress": 82,
+        "sparkline": [
+          62.0,
+          66.0,
+          70.0,
+          68.0,
+          74.0,
+          82.0
+        ]
+      },
+      {
+        "id": "third",
+        "icon": "waves",
+        "label": "回位效率",
+        "value": "61%",
+        "detail": "右侧覆盖后的回位仍偏慢",
+        "trend": "-3%",
+        "direction": "down",
+        "progress": 61,
+        "sparkline": [
+          66.0,
+          68.0,
+          64.0,
+          65.0,
+          63.0,
+          61.0
+        ]
+      }
+    ],
+    "reportDefinitions": [
+      {
+        "type": "movement",
+        "title": "移动与覆盖平衡报告",
+        "eyebrow": "步法移动报告",
+        "summary": "反手回球后的恢复路径仍有绕行。",
+        "heroMetric": "48 / 52",
+        "heroMetricLabel": "左右覆盖平衡",
+        "visualization": "movement",
+        "metrics": [
+          {
+            "id": "overall",
+            "icon": "activity",
+            "label": "综合表现评分",
+            "value": "82",
+            "detail": "移动覆盖抵消了后段网前站位波动",
+            "trend": "较上场 +8%",
+            "direction": "up",
+            "progress": 82,
+            "sparkline": [
+              62.0,
+              66.0,
+              70.0,
+              68.0,
+              74.0,
+              82.0
+            ]
+          },
+          {
+            "id": "third",
+            "icon": "waves",
+            "label": "回位效率",
+            "value": "61%",
+            "detail": "右侧覆盖后的回位仍偏慢",
+            "trend": "-3%",
+            "direction": "down",
+            "progress": 61,
+            "sparkline": [
+              66.0,
+              68.0,
+              64.0,
+              65.0,
+              63.0,
+              61.0
+            ]
+          }
+        ],
+        "insights": [
+          {
+            "id": "note-advantage",
+            "tone": "advantage",
+            "title": "覆盖平衡接近理想",
+            "body": "样例移动路径显示左右覆盖较均衡，可作为后续人员位移投影的展示基线。"
+          },
+          {
+            "id": "note-risk",
+            "tone": "risk",
+            "title": "右侧回位仍有延迟",
+            "body": "右侧覆盖后的恢复路径偏长，适合用移动轨迹和速度指标继续验证。"
+          }
+        ],
+        "trainingLink": "过渡区重置"
+      },
+      {
+        "type": "diagnosis",
+        "title": "动作诊断报告",
+        "eyebrow": "动作诊断报告",
+        "summary": "主要问题来自反手准备节奏和连续移动后的重心控制。",
+        "heroMetric": "1",
+        "heroMetricLabel": "已识别优先问题",
+        "visualization": "diagnosis",
+        "metrics": [
+          {
+            "id": "overall",
+            "icon": "activity",
+            "label": "综合表现评分",
+            "value": "82",
+            "detail": "移动覆盖抵消了后段网前站位波动",
+            "trend": "较上场 +8%",
+            "direction": "up",
+            "progress": 82,
+            "sparkline": [
+              62.0,
+              66.0,
+              70.0,
+              68.0,
+              74.0,
+              82.0
+            ]
+          },
+          {
+            "id": "third",
+            "icon": "waves",
+            "label": "回位效率",
+            "value": "61%",
+            "detail": "右侧覆盖后的回位仍偏慢",
+            "trend": "-3%",
+            "direction": "down",
+            "progress": 61,
+            "sparkline": [
+              66.0,
+              68.0,
+              64.0,
+              65.0,
+              63.0,
+              61.0
+            ]
+          }
+        ],
+        "insights": [
+          {
+            "id": "note-advantage",
+            "tone": "advantage",
+            "title": "覆盖平衡接近理想",
+            "body": "样例移动路径显示左右覆盖较均衡，可作为后续人员位移投影的展示基线。"
+          },
+          {
+            "id": "note-risk",
+            "tone": "risk",
+            "title": "右侧回位仍有延迟",
+            "body": "右侧覆盖后的恢复路径偏长，适合用移动轨迹和速度指标继续验证。"
+          }
+        ],
+        "trainingLink": "反手侧移动稳定性"
+      }
+    ],
+    "reportActions": [
+      {
+        "type": "performance",
+        "title": "本场表现报告",
+        "description": "总结优势与首要问题，并转化为下一次训练目标。",
+        "path": "<path>"
+      },
+      {
+        "type": "movement",
+        "title": "步法移动报告",
+        "description": "拆解回位路径、覆盖平衡和启动延迟。",
+        "path": "<path>"
+      },
+      {
+        "type": "diagnosis",
+        "title": "动作诊断报告",
+        "description": "把动作问题转成证据和纠正方向。",
+        "path": "<path>"
+      }
+    ],
+    "playerMarkers": [
+      {
+        "id": "a",
+        "label": "A",
+        "team": "near",
+        "x": 28.0,
+        "y": 72.0,
+        "color": "#22C55E"
+      },
+      {
+        "id": "b",
+        "label": "B",
+        "team": "near",
+        "x": 68.0,
+        "y": 76.0,
+        "color": "#D9FF3F"
+      },
+      {
+        "id": "c",
+        "label": "C",
+        "team": "far",
+        "x": 34.0,
+        "y": 23.0,
+        "color": "#2F80ED"
+      },
+      {
+        "id": "d",
+        "label": "D",
+        "team": "far",
+        "x": 75.0,
+        "y": 28.0,
+        "color": "#FF9500"
+      }
+    ],
+    "shotTrajectories": [],
+    "videoOverlayLabels": [
+      {
+        "id": "movement",
+        "label": "人员移动轨迹",
+        "tone": "training",
+        "x": 54.0,
+        "y": 42.0
+      },
+      {
+        "id": "coverage",
+        "label": "右侧覆盖偏慢",
+        "tone": "risk",
+        "x": 39.0,
+        "y": 31.0
+      }
+    ],
+    "timelineMarkers": [
+      {
+        "id": "calibration",
+        "time": "00:12",
+        "position": 9.0,
+        "label": "场地标定完成",
+        "tone": "advantage"
+      },
+      {
+        "id": "movement",
+        "time": "08:42",
+        "position": 76.0,
+        "label": "移动覆盖摘要",
+        "tone": "advantage"
+      }
+    ],
+    "highlights": [
+      {
+        "id": "h1",
+        "title": "移动覆盖摘要",
+        "time": "08:42",
+        "result": "轨迹样例",
+        "tone": "advantage",
+        "description": "人员轨迹集中在中后场，适合作为后续标准球场投影的演示入口。"
+      }
+    ],
+    "coachNotes": [
+      {
+        "id": "note-advantage",
+        "tone": "advantage",
+        "title": "覆盖平衡接近理想",
+        "body": "样例移动路径显示左右覆盖较均衡，可作为后续人员位移投影的展示基线。"
+      },
+      {
+        "id": "note-risk",
+        "tone": "risk",
+        "title": "右侧回位仍有延迟",
+        "body": "右侧覆盖后的恢复路径偏长，适合用移动轨迹和速度指标继续验证。"
+      }
+    ],
+    "diagnoses": [
+      {
+        "id": "backswing",
+        "issue": "引拍滞后",
+        "severity": "中",
+        "evidence": "当前样例仅保留姿态诊断占位，真实任务需等待姿态模型输出。",
+        "suggestion": "在反手准备阶段提前完成肩髋转向。",
+        "expectedOutcome": "后续用姿态关键点替换样例说明。",
+        "priority": "优先级 1"
+      }
+    ],
+    "trainingRecommendations": [],
+    "drillRecommendations": [
+      {
+        "id": "drill-recovery",
+        "title": "右侧覆盖后回位节奏",
+        "goal": "围绕右侧覆盖后的第一步恢复做 5 组移动练习。",
+        "duration": "22 分钟",
+        "evidence": "样例移动路径显示右侧覆盖后的恢复路径偏长。",
+        "difficulty": "进阶",
+        "linkedReport": "movement"
+      }
+    ],
+    "shotRows": [],
+    "skillRatings": [
+      {
+        "id": "movement-coverage",
+        "label": "移动覆盖",
+        "score": 61,
+        "note": "右侧覆盖后的回位仍可优化。"
+      }
+    ],
+    "progressPoints": [
+      {
+        "match": "第1场",
+        "performance": 67,
+        "errors": 23,
+        "thirdShot": 48,
+        "kitchen": 52
+      }
+    ],
+    "performanceInsights": null
+  }
+}

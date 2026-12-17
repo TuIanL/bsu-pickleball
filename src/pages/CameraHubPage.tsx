@@ -930,8 +930,8 @@ export function CameraHubPage({ onNavigate }: { onNavigate: NavigateFn }) {
                       {isPlayableSession(session) && (
                         <button className="text-[11px] font-semibold text-[var(--ui-info)] hover:underline flex items-center gap-1" onClick={() => handlePlaySession(session)} type="button"><Play size={10} /> 播放</button>
                       )}
-                      {session.auto_analysis_job_id && (
-                        <button className="text-[11px] font-semibold text-[var(--ui-brand-deep)] hover:underline" onClick={() => onNavigate(`/analysis/${session.auto_analysis_job_id}`)} type="button">分析结果 →</button>
+                      {session.status === "completed" && (
+                        <button className="text-[11px] font-semibold text-[var(--ui-brand-deep)] hover:underline" onClick={() => onNavigate(`/library/recording/${encodeURIComponent(session.session_id)}`)} type="button">素材工作区 →</button>
                       )}
                       {!isPlayableSession(session) && nonPlayableReason(session) && <span className="text-[11px] text-slate-400">{nonPlayableReason(session)}</span>}
                       {session.status !== "recording" && (

@@ -69,6 +69,7 @@ def _create_dual_take(isolated_database, tmp_path: Path, *, take_id: str = "take
     (session_dir / "metadata" / "recording_session.json").write_text(
         json.dumps(
             {
+                "session_id": f"sync-{take_id}",
                 "registered_video_ids": {"cam_1": "video-sync-a", "cam_2": "video-sync-b"},
                 "camera_slots": {
                     "cam_1": {"camera_id": "camera-a"},
