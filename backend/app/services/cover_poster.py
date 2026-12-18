@@ -79,7 +79,7 @@ def generate_poster(video_path: str | Path, poster_path: str | Path | None = Non
             check=True,
         )
     except Exception as exc:  # noqa: BLE001 - 抽帧失败非阻断
-        logger.warning("poster 抽帧失败，跳过（封面回退视频流）: %s -> %s: %s", src, dst, exc)
+        logger.warning("poster 抽帧失败，比赛库封面将显示占位: %s -> %s: %s", src, dst, exc)
         dst.unlink(missing_ok=True)
         return False
 
