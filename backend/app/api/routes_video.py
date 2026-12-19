@@ -369,7 +369,7 @@ def video_poster(video_id: str, request: Request) -> FileResponse:
 
     视频登记 / 上传 / 双摄合并时已由 `cover_poster.generate_poster` 落盘同名
     `*.poster.jpg`；此处仅按 video_id 解析并服务。未生成时返回 404，
-    前端自动回退到视频流首帧封面。
+    前端显示中性占位，不回退读取视频流。
     """
     video = video_service.get_video(video_id)
     if video is None:
