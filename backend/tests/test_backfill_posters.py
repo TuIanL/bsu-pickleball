@@ -191,3 +191,23 @@ def test_apply_does_not_replace_poster_created_during_generation(tmp_path, monke
     assert poster_path.read_bytes() == b"concurrent poster"
     assert report["summary"]["skipped_exists"] == 1
     assert list(tmp_path.glob(".pb041-poster-*.jpg")) == []
+
+
+def test_apply_falls_back_when_filesystem_has_no_hard_links(tmp_path, monkeypatch):
+    """外接盘常见的 exFAT 不支持硬链接，仍应以不覆盖的方式写入 poster。"""
+    import errno
+
+    data_root = tmp_path / "uploads"
+    data_root.mkdir()
+    video_path = _make_small_video(tmp_path, "exfat.mp4")
+    poster_path = poster_path_for(video_path)
+
+    def no_hard_links(*_args, **_kwargs):
+        raise OSError(errno.ENOTSUP, "Operation not supported")
+
+    monkeypatch.setattr(backfill_posters.os, "link", no_hard_links)
+    report = backfill_posters.run_backfill([_video("exfat", video_path)], data_root, apply=True)
+
+    assert report["items"][0]["result"] == "ok"
+    assert poster_path.stat().st_size > 0
+    assert list(tmp_path.glob(".pb041-poster-*.jpg")) == []

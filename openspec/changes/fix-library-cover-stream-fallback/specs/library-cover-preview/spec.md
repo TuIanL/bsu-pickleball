@@ -18,7 +18,7 @@
 - **THEN** 封面 SHALL 将 `cam_1`（左）与 `cam_2`（右）的 poster 图各占半幅 `object-cover` 拼接显示
 - **AND** 封面 SHALL 带「双摄」标识，使用户一眼识别为双视角联动任务
 
-#### Scenario: 双摄某一路流缺失
+#### Scenario: 双摄某一路 poster 缺失
 - **WHEN** 素材为双摄按机位拼接，但某一路 poster 未提供或加载失败
 - **THEN** 缺失那一半 SHALL 显示中性占位，不伪造画面，也不读取该机位视频流
 
@@ -36,7 +36,7 @@
 - **THEN** 封面 SHALL 切换为中性占位（球场线纹理 + `Video` 图标）
 - **AND** SHALL NOT 回退到 `coverVideoUrl` / `cameraCoverSources` 视频流
 
-#### Scenario: poster 缺失回退视频流
+#### Scenario: 旧视频流字段不再用于封面
 - **WHEN** 卡片 `thumbnailUrl` 为空，但旧版 `coverVideoUrl` 或 `cameraCoverSources` 曾可用
 - **THEN** 封面 SHALL 显示中性占位，不读取这些旧视频流字段
 - **AND** 卡片 SHALL NOT 创建 `<video>` 元素或请求 `/api/videos/{id}/stream`

@@ -71,6 +71,13 @@ def _generate_missing_poster(video_path: str, poster_path: Path) -> tuple[str, s
             os.link(temporary_path, poster_path)
         except FileExistsError:
             return "skipped_exists", None
+        except OSError:
+            # exFAT 等文件系统（常见于外接盘）不支持硬链接：改用独占创建写入，同样不会覆盖已有 poster
+            try:
+                with open(poster_path, "xb") as target:
+                    target.write(temporary_path.read_bytes())
+            except FileExistsError:
+                return "skipped_exists", None
         return "ok", None
     except Exception as exc:  # noqa: BLE001 - 单条失败不影响后续素材
         return "failed", str(exc)
