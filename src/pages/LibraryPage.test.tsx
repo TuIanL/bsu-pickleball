@@ -54,9 +54,10 @@ describe("比赛库导入素材", () => {
     expect(screen.getAllByText("导入")).toHaveLength(2);
     expect(within(screen.getByRole("article")).getByText("双摄")).toBeTruthy();
     expect(screen.getByText(importedDualSource.title)).toBeTruthy();
-    expect([...container.querySelectorAll("article video")].map((video) => video.getAttribute("src"))).toEqual([
-      expect.stringContaining("/api/videos/imp-a/stream"),
-      expect.stringContaining("/api/videos/imp-b/stream"),
+    expect(container.querySelectorAll("article video")).toHaveLength(0);
+    expect([...container.querySelectorAll("article img")].map((img) => img.getAttribute("src"))).toEqual([
+      expect.stringContaining("/api/videos/imp-a/poster"),
+      expect.stringContaining("/api/videos/imp-b/poster"),
     ]);
     fireEvent.click(screen.getByRole("button", { name: "导入双机位视频" }));
     expect(onNavigate).toHaveBeenLastCalledWith("/library/import");

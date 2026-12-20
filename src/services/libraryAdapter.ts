@@ -30,7 +30,6 @@ import {
   listPrerecordedImports,
   getSyncRecording,
   getRecording,
-  getVideoStreamUrl,
   getVideoPosterUrl,
 } from "./analysisClient";
 import { isAnalysisJobForSyncRecording } from "./dualCameraAnalysisGrouping";
@@ -100,10 +99,8 @@ export interface LibraryItemViewModel {
 
   thumbnailUrl?: string;
   previewUrl?: string;
-  /** 封面可播放视频流地址（用于 <video> 绘制真实首帧；非图片端点） */
-  coverVideoUrl?: string;
-  /** 双摄素材的两路机位流地址，供封面左右拼接渲染 */
-  cameraCoverSources?: { cam_1?: string; cam_2?: string };
+  /** 预录双摄各机位的 poster 地址；比赛库封面按左右半幅展示 */
+  cameraPosterSources?: { cam_1?: string; cam_2?: string };
 
   matchFormat?: "singles" | "doubles";
   cameraSetup?: "single" | "dual";
@@ -329,6 +326,10 @@ function projectPrerecordedImport(source: ImportedDualSource, jobs: AnalysisJobS
   }));
   const selection = selectLibraryAnalysisState(parents);
   const { cam_1, cam_2 } = source.registered_video_ids;
+  const cameraPosterSources = {
+    ...(cam_1 ? { cam_1: getVideoPosterUrl(cam_1) } : {}),
+    ...(cam_2 ? { cam_2: getVideoPosterUrl(cam_2) } : {}),
+  };
   return {
     ...selection,
     ref: { kind: "prerecorded", sourceId: source.take_id },
@@ -346,7 +347,7 @@ function projectPrerecordedImport(source: ImportedDualSource, jobs: AnalysisJobS
     analysisHistoryCount: parents.length,
     analysisJobs: toAnalysisJobViews(parents),
     cameraSetup: "dual",
-    cameraCoverSources: { cam_1: getVideoStreamUrl(cam_1), cam_2: getVideoStreamUrl(cam_2) },
+    cameraPosterSources: Object.keys(cameraPosterSources).length ? cameraPosterSources : undefined,
     thumbnailUrl: getVideoPosterUrl(cam_1),
     matchFormat: source.match_format,
     startedAt: source.started_at,
@@ -424,19 +425,10 @@ export async function buildLibraryItems(
       analysisState: selection.analysisState,
       displayState: deriveDisplayState({ mediaState, analysisState: selection.analysisState, requiredAction }),
       requiredAction,
-      // 双摄封面用可播放视频流（default analysis 优先，其次任一注册机位），让前端 <video> 画出首帧
-      coverVideoUrl: getVideoStreamUrl(
-        sync.default_analysis_video_id ?? sync.registered_video_ids?.cam_1 ?? sync.registered_video_ids?.cam_2,
-      ),
       // 预生成 poster（merged video 帧天然左右拼接），命中时前端直接 <img>，跳过视频流解码
       thumbnailUrl: getVideoPosterUrl(
         sync.default_analysis_video_id ?? sync.registered_video_ids?.cam_1 ?? sync.registered_video_ids?.cam_2,
       ),
-      // 双摄封面左右拼接：暴露两路机位流地址（存在才填充，缺失由封面渲染层占位）
-      cameraCoverSources: {
-        ...(sync.registered_video_ids?.cam_1 ? { cam_1: getVideoStreamUrl(sync.registered_video_ids.cam_1) } : {}),
-        ...(sync.registered_video_ids?.cam_2 ? { cam_2: getVideoStreamUrl(sync.registered_video_ids.cam_2) } : {}),
-      },
       primaryAnalysisJobId: selection.primaryAnalysisJobId,
       primaryResultAnalysisJobId: selection.primaryResultAnalysisJobId,
       activeAnalysisJobId: selection.activeAnalysisJobId,
@@ -476,7 +468,6 @@ export async function buildLibraryItems(
       analysisState: selection.analysisState,
       displayState: deriveDisplayState({ mediaState, analysisState: selection.analysisState, requiredAction }),
       requiredAction,
-      coverVideoUrl: getVideoStreamUrl(rec.video_id),
       thumbnailUrl: getVideoPosterUrl(rec.video_id),
       primaryAnalysisJobId: selection.primaryAnalysisJobId,
       primaryResultAnalysisJobId: selection.primaryResultAnalysisJobId,
@@ -513,7 +504,6 @@ export async function buildLibraryItems(
       analysisState: selection.analysisState,
       displayState: deriveDisplayState({ mediaState: "ready", analysisState: selection.analysisState, requiredAction }),
       requiredAction,
-      coverVideoUrl: getVideoStreamUrl(video.id),
       thumbnailUrl: getVideoPosterUrl(video.id),
       primaryAnalysisJobId: selection.primaryAnalysisJobId,
       primaryResultAnalysisJobId: selection.primaryResultAnalysisJobId,
@@ -576,15 +566,8 @@ export async function resolveLibraryItemByRef(ref: LibraryItemRef): Promise<Libr
       analysisState: selection.analysisState,
       displayState: deriveDisplayState({ mediaState, analysisState: selection.analysisState, requiredAction }),
       requiredAction,
-      // 双摄封面用可播放视频流（default analysis 优先），让前端 <video> 画出首帧
-      coverVideoUrl: getVideoStreamUrl(sync.default_analysis_video_id ?? sync.registered_video_ids?.cam_1 ?? sync.registered_video_ids?.cam_2),
       // 预生成 poster（merged video 帧天然左右拼接），命中时前端直接 <img>
       thumbnailUrl: getVideoPosterUrl(sync.default_analysis_video_id ?? sync.registered_video_ids?.cam_1 ?? sync.registered_video_ids?.cam_2),
-      // 双摄封面左右拼接：暴露两路机位流地址（存在才填充，缺失由封面渲染层占位）
-      cameraCoverSources: {
-        ...(sync.registered_video_ids?.cam_1 ? { cam_1: getVideoStreamUrl(sync.registered_video_ids.cam_1) } : {}),
-        ...(sync.registered_video_ids?.cam_2 ? { cam_2: getVideoStreamUrl(sync.registered_video_ids.cam_2) } : {}),
-      },
       primaryAnalysisJobId: selection.primaryAnalysisJobId,
       primaryResultAnalysisJobId: selection.primaryResultAnalysisJobId,
       activeAnalysisJobId: selection.activeAnalysisJobId,
@@ -626,7 +609,6 @@ export async function resolveLibraryItemByRef(ref: LibraryItemRef): Promise<Libr
       analysisState: selection.analysisState,
       displayState: deriveDisplayState({ mediaState, analysisState: selection.analysisState, requiredAction }),
       requiredAction,
-      coverVideoUrl: getVideoStreamUrl(rec.video_id),
       thumbnailUrl: getVideoPosterUrl(rec.video_id),
       primaryAnalysisJobId: selection.primaryAnalysisJobId,
       primaryResultAnalysisJobId: selection.primaryResultAnalysisJobId,

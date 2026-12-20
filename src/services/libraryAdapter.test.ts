@@ -2,7 +2,7 @@ import { importedDualSource } from "../test/prerecordedImportFixture";
 import { describe, expect, it, vi } from "vitest";
 import type { AnalysisJobSummary, RecordingSession, SyncRecordingSession, VideoMetadata } from "../types/report";
 import { buildLibraryItems, libraryItemPath, resolveLibraryItemByRef, type LibraryItemRef } from "./libraryAdapter";
-import { getPrerecordedImport, getVideoStreamUrl, getVideoPosterUrl, listPrerecordedImports } from "./analysisClient";
+import { getPrerecordedImport, getVideoPosterUrl, listPrerecordedImports } from "./analysisClient";
 
 function meta(partial: Record<string, unknown> = {}): AnalysisJobSummary["metadata"] {
   return {
@@ -147,7 +147,7 @@ describe("buildLibraryItems", () => {
     expect(item).toMatchObject({ mediaState: "processing", requiredAction: "merge" });
   });
 
-  it("双摄投影暴露两路机位流 cameraCoverSources（缺失省略）", async () => {
+  it("sync 双摄使用 merged poster，不再投影封面视频流字段", async () => {
     listAnalysisJobs.mockResolvedValue([]);
     const syncs = await buildLibraryItems({
       videos: [], recordings: [],
@@ -165,16 +165,10 @@ describe("buildLibraryItems", () => {
       jobs: [],
     });
     const twoCam = syncs.find((i) => i.ref.sourceId === "sync-cab")!;
-    expect(twoCam.coverVideoUrl).toBe(getVideoStreamUrl("analysis-vid")); // coverVideoUrl 为兼容保留
-    expect(twoCam.cameraCoverSources).toEqual({
-      cam_1: getVideoStreamUrl("cam1-vid"),
-      cam_2: getVideoStreamUrl("cam2-vid"),
-    });
-
-    const oneCam = syncs.find((i) => i.ref.sourceId === "sync-1cam")!.cameraCoverSources!;
-    expect(oneCam).toEqual({ cam_1: getVideoStreamUrl("cam1-only") });
-    expect(oneCam.cam_1).toBe(getVideoStreamUrl("cam1-only"));
-    expect(oneCam.cam_2).toBeUndefined();
+    expect(twoCam.thumbnailUrl).toBe(getVideoPosterUrl("analysis-vid"));
+    expect(twoCam).not.toHaveProperty("coverVideoUrl");
+    expect(twoCam).not.toHaveProperty("cameraCoverSources");
+    expect(syncs.find((i) => i.ref.sourceId === "sync-1cam")!.thumbnailUrl).toBe(getVideoPosterUrl("cam1-only"));
   });
 
   it("三来源映射预生成 poster thumbnailUrl（无 poster 时 undefined）", async () => {
@@ -484,7 +478,7 @@ describe("预录双机位素材", () => {
       fieldSessionId: source.field_session_id,
       mediaState: "ready",
       availabilityState: "available",
-      cameraCoverSources: { cam_1: getVideoStreamUrl("imp-a"), cam_2: getVideoStreamUrl("imp-b") },
+      cameraPosterSources: { cam_1: getVideoPosterUrl("imp-a"), cam_2: getVideoPosterUrl("imp-b") },
       thumbnailUrl: getVideoPosterUrl("imp-a"),
       primaryAnalysisJobId: "latest",
       analysisHistoryCount: 2,
@@ -492,6 +486,18 @@ describe("预录双机位素材", () => {
     expect(item.analysisJobs.map(({ id }) => id)).toEqual(["latest", "older"]);
     expect(item.requiredAction).toBeUndefined();
     expect(libraryItemPath(item.ref)).toBe(`/library/prerecorded/${source.take_id}`);
+  });
+
+  it("预录双摄缺一路时只映射已登记机位 poster", async () => {
+    const source = {
+      ...importedDualSource,
+      registered_video_ids: { cam_2: "imp-b" },
+    } as unknown as typeof importedDualSource;
+    vi.mocked(listPrerecordedImports).mockResolvedValueOnce([source]);
+    const [item] = await buildLibraryItems({ jobs: [], videos: [], recordings: [], syncRecordings: [] });
+
+    expect(item.cameraPosterSources).toEqual({ cam_2: getVideoPosterUrl("imp-b") });
+    expect(item.thumbnailUrl).toBeUndefined();
   });
 
   it("导入来源请求失败时保留其它三个来源", async () => {
@@ -515,6 +521,11 @@ describe("预录双机位素材", () => {
       title: importedDualSource.title,
       mediaState: "ready",
       availabilityState: "unavailable",
+      cameraPosterSources: {
+        cam_1: getVideoPosterUrl("imp-a"),
+        cam_2: getVideoPosterUrl("imp-b"),
+      },
+      thumbnailUrl: getVideoPosterUrl("imp-a"),
       importSource: {
         sources: importedDualSource.sources,
         camera_slots: importedDualSource.camera_slots,

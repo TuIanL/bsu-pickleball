@@ -1,75 +1,83 @@
-import { describe, expect, it } from "vitest";
-import { render, screen } from "@testing-library/react";
-import { LibraryCover, coverLayout } from "./LibraryCover";
-import { FRAME_CACHE_LIMIT, getCachedFrame, setCachedFrame } from "./CoverVideo";
+import { afterEach, describe, expect, it } from "vitest";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { LibraryCover } from "./LibraryCover";
+import { coverLayout } from "./libraryCoverLayout";
 
-describe("coverLayout（按来源分派）", () => {
-  it("upload 无封面 → 单画面且 src 为空", () => {
+describe("coverLayout（只映射 poster）", () => {
+  it("单摄没有 poster 时使用单幅占位", () => {
     expect(coverLayout({ sourceType: "upload", cameraSetup: "single" })).toEqual({ kind: "single", src: undefined });
   });
 
-  it("recording 单摄有 coverVideoUrl → 单画面", () => {
-    expect(coverLayout({ sourceType: "recording", cameraSetup: "single", coverVideoUrl: "/v/a/stream" })).toEqual({
-      kind: "single",
-      src: "/v/a/stream",
-    });
+  it("单摄使用 thumbnailUrl", () => {
+    expect(coverLayout({ sourceType: "recording", thumbnailUrl: "/poster/a" })).toEqual({ kind: "single", src: "/poster/a" });
   });
 
-  it("双摄两路机位流 → 左右拼接", () => {
-    const layout = coverLayout({
-      sourceType: "sync_recording",
-      cameraSetup: "dual",
-      cameraCoverSources: { cam_1: "/v/cam1/stream", cam_2: "/v/cam2/stream" },
-    });
-    expect(layout).toEqual({ kind: "dual", left: "/v/cam1/stream", right: "/v/cam2/stream" });
+  it("预录双摄按机位 poster 左右拼接", () => {
+    expect(coverLayout({
+      sourceType: "prerecorded",
+      cameraPosterSources: { cam_1: "/poster/cam1", cam_2: "/poster/cam2" },
+    })).toEqual({ kind: "dual", left: "/poster/cam1", right: "/poster/cam2" });
   });
 
-  it("双摄仅一路机位流 → 另一路缺省（占位交由渲染层）", () => {
-    const layout = coverLayout({
-      sourceType: "sync_recording",
-      cameraSetup: "dual",
-      cameraCoverSources: { cam_1: "/v/cam1/stream" },
-    });
-    expect(layout).toEqual({ kind: "dual", left: "/v/cam1/stream", right: undefined });
+  it("预录双摄缺一路 poster 时保留另一路", () => {
+    expect(coverLayout({
+      sourceType: "prerecorded",
+      cameraPosterSources: { cam_2: "/poster/cam2" },
+      thumbnailUrl: undefined,
+    })).toEqual({ kind: "dual", left: undefined, right: "/poster/cam2" });
   });
 
-  it("双摄无机位流 → 退回单画面 coverVideoUrl", () => {
-    const layout = coverLayout({
-      sourceType: "sync_recording",
-      cameraSetup: "dual",
-      coverVideoUrl: "/v/default/stream",
-      cameraCoverSources: {},
-    });
-    expect(layout).toEqual({ kind: "single", src: "/v/default/stream" });
-  });
-});
-
-describe("封面帧缓存（会话内 dataURL + LRU）", () => {
-  it("写入后可命中读取", () => {
-    setCachedFrame("src://test-1", "data:image/jpeg;base64,x");
-    expect(getCachedFrame("src://test-1")).toBe("data:image/jpeg;base64,x");
-  });
-
-  it("LRU 有界：超限时淘汰最久未用", () => {
-    const base = "__lru_bounded__";
-    const total = FRAME_CACHE_LIMIT + 10;
-    for (let i = 0; i < total; i++) setCachedFrame(`${base}:${i}`, `data:${i}`);
-    expect(getCachedFrame(`${base}:0`)).toBeUndefined(); // 最早写入被淘汰
-    expect(getCachedFrame(`${base}:${total - 1}`)).toBe(`data:${total - 1}`); // 最近写入仍在
+  it("sync 双摄使用 merged poster 单图", () => {
+    expect(coverLayout({ sourceType: "sync_recording", cameraSetup: "dual", thumbnailUrl: "/poster/merged" }))
+      .toEqual({ kind: "single", src: "/poster/merged" });
   });
 });
 
 describe("LibraryCover 渲染", () => {
-  it("双摄封面渲染「双摄」角标", () => {
-    render(
+  it("预录双摄渲染两张 poster、双摄角标，各自错误时显示对应半幅占位", () => {
+    const { container } = render(
       <LibraryCover
         item={{
-          sourceType: "sync_recording",
+          sourceType: "prerecorded",
           cameraSetup: "dual",
-          cameraCoverSources: { cam_1: "/v/cam1/stream", cam_2: "/v/cam2/stream" },
+          cameraPosterSources: { cam_1: "/poster/cam1", cam_2: "/poster/cam2" },
         }}
+        alt="测试比赛"
       />,
     );
+    expect(screen.getByRole("img", { name: "测试比赛 · 机位 1" }).getAttribute("src")).toBe("/poster/cam1");
+    expect(screen.getByRole("img", { name: "测试比赛 · 机位 2" }).getAttribute("src")).toBe("/poster/cam2");
     expect(screen.getByText("双摄")).toBeTruthy();
+
+    fireEvent.error(screen.getByRole("img", { name: "测试比赛 · 机位 1" }));
+    expect(container.querySelector('[data-cover-placeholder="cam_1"]')).toBeTruthy();
+    expect(screen.getByRole("img", { name: "测试比赛 · 机位 2" }).getAttribute("src")).toBe("/poster/cam2");
+    expect(container.querySelectorAll("video")).toHaveLength(0);
+  });
+
+  it("sync 双摄 merged poster 保持单图并显示角标", () => {
+    render(
+      <LibraryCover
+        item={{ sourceType: "sync_recording", cameraSetup: "dual", thumbnailUrl: "/poster/merged" }}
+        alt="合并比赛"
+      />,
+    );
+    expect(screen.getByRole("img", { name: "合并比赛" }).getAttribute("src")).toBe("/poster/merged");
+    expect(screen.getByText("双摄")).toBeTruthy();
+    expect(screen.getByRole("img")).toBeTruthy();
+  });
+
+  it("poster 缺失或加载失败时显示球场纹理与 Video 图标", () => {
+    const { container, rerender } = render(
+      <LibraryCover item={{ sourceType: "upload", thumbnailUrl: "/poster/missing" }} />,
+    );
+    fireEvent.error(screen.getByRole("img", { name: "比赛封面" }));
+    expect(container.querySelector('[data-cover-placeholder="single"]')).toBeTruthy();
+    expect(container.querySelectorAll("video")).toHaveLength(0);
+
+    rerender(<LibraryCover item={{ sourceType: "upload" }} />);
+    expect(container.querySelector('[data-cover-placeholder="single"]')).toBeTruthy();
   });
 });
+
+afterEach(cleanup);
