@@ -346,7 +346,7 @@ def resolve_job_source(job, db=None, *, canonicalize=True):
             return None
         with registry(db) as current:
             if job.analysisKind == "multiview":
-                bindings = tuple((v["videoId"], v["viewId"], v["cameraId"]) for v in job.multiviewViews)
+                bindings = legacy_view_bindings(job)
                 if len(bindings) != 2 or not all(all(b) for b in bindings):
                     return None
                 reg = registration(current, sid, take_id, [b[0] for b in bindings])
@@ -359,6 +359,19 @@ def resolve_job_source(job, db=None, *, canonicalize=True):
             return snapshot_for(reg, video, declared_by="legacy")
     except (AnalysisRuntimeError, KeyError, ValueError, TypeError):
         return None
+
+
+def legacy_view_bindings(job):
+    """(videoId, slot, cameraId) declared by a historical multiview parent.
+
+    Jobs created before `multiviewViews` existed (joint runs from August 2026)
+    declare the same three values in `jointViewInputs`, with the slot under
+    `cameraSlot`. Either list is only a declaration: the caller still requires an
+    exact match with the registered bindings and never writes the result back.
+    """
+    if job.multiviewViews:
+        return tuple((v.get("videoId"), v.get("viewId"), v.get("cameraId")) for v in job.multiviewViews)
+    return tuple((v.get("videoId"), v.get("cameraSlot"), v.get("cameraId")) for v in job.jointViewInputs or ())
 
 
 def created_key(job):
