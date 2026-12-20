@@ -288,6 +288,40 @@ def test_public_parent_rechecks_both_views(web, monkeypatch):
     assert checked(client.get(URL + "/parent"))["sourceAssetRef"] is None
 
 
+def test_public_parent_with_only_joint_view_inputs(web, monkeypatch):
+    """August joint runs declared their views only in jointViewInputs."""
+    client, jobs, sessions = web
+    sync = sessions.parent.parent / "sync-recordings" / "sessions"
+    sync.mkdir(parents=True, exist_ok=True)
+    second = lineage.video_service.get_video("recorded").model_copy(update={"id": "second"})
+    monkeypatch.setitem(VIDEOS, "second", second)
+    data = dict(session_id="dual", registered_video_ids={"cam_1": "recorded", "cam_2": "second"},
+                camera_slots={"cam_1": {"camera_id": "a"}, "cam_2": {"camera_id": "b"}})
+    (sync / "dual.json").write_text(json.dumps(data))
+    template = submit(client, "recorded", "one")
+    payload = jobs.control_plane.get(template["id"])
+    for key in ("trustedArtifactLocation", "recordingSourceSnapshot"):
+        del payload[key]
+    payload["metadata"]["recording_session_id"] = "dual"
+    inputs = [dict(cameraSlot="cam_1", cameraId="a", videoId="recorded", calibrationId="c1"),
+              dict(cameraSlot="cam_2", cameraId="b", videoId="second", calibrationId="c2")]
+    payload.update(id="parent", recordingSessionId=None, analysisKind="multiview", referenceViewId="cam_1",
+                   multiviewViews=[], jointViewInputs=inputs)
+    jobs.control_plane.upsert(payload)
+    query = URL + "?recording_session_id=dual"
+    parent, = checked(client.get(query))
+    assert parent["sourceStatus"] == "verified_recording"
+    assert parent["sourceAssetRef"] == {"kind": "sync_recording", "sourceId": "dual"}
+    assert "recordingSourceSnapshot" not in jobs.control_plane.get("parent")
+
+    wrong = [dict(inputs[0]), dict(inputs[1], cameraId="replacement")]
+    jobs.control_plane.upsert(dict(payload, jointViewInputs=wrong))
+    assert checked(client.get(query)) == []
+    assert checked(client.get(URL + "/parent"))["sourceStatus"] == "unknown"
+    jobs.control_plane.upsert(dict(payload, jointViewInputs=inputs[:1]))
+    assert checked(client.get(query)) == []
+
+
 def test_cli_without_video_has_no_asset(web):
     from app.analysis_runtime.service import submit as submit_module
 
