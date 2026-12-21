@@ -1,12 +1,7 @@
-"""模拟分析服务 —— 提供 MVP 阶段的任务 CRUD、后台 Worker 调度和演示报告生成。
+"""分析服务门面：管理任务、调度后台 Worker，并读取历史 demo 报告。
 
-这个模块是"对外给路由层（api）用的分析服务门面"：
-- 创建/查询/删除/取消分析任务；
-- 把任务交给后台 Worker（AnalysisWorkerRuntime）执行；
-- 当分析完成后，根据真实 pipeline 结果拼出一份"演示报告"给前端。
-
-demo 模式下（没有真实视频）会直接返回一份写死的样例报告（DEMO_REPORT），
-让前端在还没有接入真实视频时也有完整界面可看。
+本模块供 API 路由使用，负责创建、查询、删除和取消分析任务，以及把任务交给
+AnalysisWorkerRuntime。新任务必须关联真实来源；DEMO_REPORT 仅供读取既有历史记录。
 """
 
 from __future__ import annotations
@@ -97,13 +92,6 @@ def _pipeline_factory(analysis_options: dict | None = None) -> AnalysisPipeline:
     # 任务级推理开关（enable_model_inference / enable_pose_inference）通过 analysis_options 透传，
     # 未提供的字段沿用后端全局配置。
     return AnalysisPipeline(**(analysis_options or {}))
-
-
-def _demo_settings():
-    # demo 任务构建时解析推理开关的全局默认值（模块级函数避免与函数内局部 import 冲突）。
-    from app.core.config import get_settings
-
-    return get_settings()
 
 
 def _rally_context_requested(payload: AnalysisJobCreate) -> bool:
@@ -217,11 +205,6 @@ def _sync_orchestration_storage(storage: StorageService | None = None) -> None:
         start_analysis_worker()
 
 
-def create_mock_job(metadata: AnalysisUploadMetadata) -> AnalysisJobSummary:
-    # 便捷入口：直接用"上传元数据"创建一个分析任务。
-    return create_analysis_job(AnalysisJobCreate(metadata=metadata))
-
-
 def _context_kwargs(fields: dict) -> dict:
     """把落盘后的名册/上下文 hash 透传进 JobStore.create_job，保证签名一致。"""
     if not fields:
@@ -241,9 +224,7 @@ def create_analysis_job(
     db: Session | None = None,
     *, trusted_source: TrustedRecordingSource | None = None,
 ) -> AnalysisJobSummary:
-    # 创建分析任务的主函数。根据是否有 videoId 分两种大情况：
-    #   - 有 videoId：进入"真实分析"流程（可能排队/后台跑）；
-    #   - 无 videoId（demo）：直接返回一个已完成任务 + 样例报告。
+    # 创建分析任务的主函数。真实任务按 single-view、multiview 或 modular 来源路径处理。
     _sync_orchestration_storage()
     now = utc_now()
     from app.services.recording_source_service import normalize_request, verify_single, snapshot_for
@@ -376,44 +357,9 @@ def create_analysis_job(
                 _WORKER.run_one()
         return job
 
-    # 没有 videoId → demo 模式：直接造一个"已完成"的任务 + 样例报告
-    job_id = f"job-{uuid4().hex[:10]}"
-    report_id = f"PV-{job_id.upper()}"
-    job = AnalysisJobRecord(
-        recordingSourceSnapshot=source,
-        trustedArtifactLocation=_STORAGE.trusted_location(job_id, source),
-        id=job_id,
-        status="completed",
-        canonicalStatus="succeeded",
-        displayStatus="completed",
-        stage="report",
-        progress=100,
-        createdAt=now,
-        updatedAt=now,
-        startedAt=now,
-        finishedAt=now,
-        metadata=payload.metadata,
-        stages=build_stages("report"),
-        reportId=report_id,
-        analysisMode="demo",
-        frameStride=payload.frameStride,
-        recordingSessionId=payload.recording_session_id,
-        cameraSlot=payload.camera_slot,
-        enableModelInference=(
-            payload.enableModelInference
-            if payload.enableModelInference is not None
-            else _demo_settings().enable_model_inference
-        ),
-        enablePoseInference=(
-            payload.enablePoseInference
-            if payload.enablePoseInference is not None
-            else _demo_settings().enable_pose_inference
-        ),
-    )
-    report = build_mock_report(job, payload.metadata, report_id, now)
-    _save_job(job)
-    _save_report(job_id, report)
-    return job
+    from app.services.recording_source_service import required
+
+    raise required()
 
 
 def run_analysis_job(job_id: str, payload: AnalysisJobCreate, report_id: str) -> None:
@@ -930,9 +876,9 @@ def build_demo_report(
     report_id: str,
     generated_at: str,
 ) -> AnalysisReport:
-    """demo 任务专用报告：深拷贝样例报告并填入任务元信息（source=demo）。
+    """历史 demo Job 专用报告：填入原任务元信息（source=demo）。
 
-    仅在 analysisMode=demo 时调用；真实任务走 build_real_performance_report。
+    仅用于读取既有 analysisMode=demo 任务；新任务不再进入 demo 模式。
     """
     payload = deepcopy(DEMO_REPORT)
     payload["source"] = "demo"
@@ -981,7 +927,7 @@ def build_mock_report(
     )
 
 
-# 演示用样例报告（写死的占位数据，demo 模式直接返回它）。
+# 历史 demo Job 的样例报告（写死的兼容数据）。
 DEMO_REPORT = {
     "version": "analysis-report-v1",
     "source": "demo",

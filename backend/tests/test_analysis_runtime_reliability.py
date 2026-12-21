@@ -311,7 +311,10 @@ def test_failed_second_attempt_cannot_expose_first_attempt_completed_result(monk
         fileName="retry.mp4", matchTitle="test", venue="test", matchDate="2026-10-05",
         matchFormat="singles", cameraAngle="baseline", athleteLabel="test", level="test",
     )
-    job = store.claim(store.create_job(AnalysisJobCreate(metadata=metadata)).id, "worker-retry")
+    job = store.claim(
+        store.create_job(AnalysisJobCreate(metadata=metadata, videoId="fixture-retry-video")).id,
+        "worker-retry",
+    )
     assert job is not None
     for stage_id in list(stage_ids("single_view"))[: list(stage_ids("single_view")).index("video-read")]:
         job = store.mark_stage(job, AnalysisStage(id=stage_id, label=stage_id, status="done", detail="done", progress=100))

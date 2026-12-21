@@ -32,6 +32,15 @@ from app.vision.pose.rtmpose26_adapter import RTMPose26Adapter
 client = TestClient(app)
 
 
+def upload_test_video(filename: str) -> str:
+    response = client.post(
+        "/api/videos/upload",
+        files={"file": (filename, b"fixture-video", "video/mp4")},
+    )
+    assert response.status_code == 200
+    return response.json()["video"]["id"]
+
+
 @pytest.fixture(autouse=True)
 def _cleanup_test_uploads_after_test():
     """保险：删除本测试通过 API 上传产生的视频元数据 JSON 与媒体文件。
@@ -72,7 +81,8 @@ def test_health_endpoint():
     assert response.json() == {"status": "ok"}
 
 
-def test_metadata_only_analysis_job_still_completes():
+def test_metadata_only_analysis_job_is_rejected():
+    existing_ids = {job["id"] for job in client.get("/api/analysis/jobs").json()}
     payload = {
         "metadata": {
             "fileName": "demo.mp4",
@@ -89,10 +99,11 @@ def test_metadata_only_analysis_job_still_completes():
 
     response = client.post("/api/analysis/jobs", json=payload)
 
-    assert response.status_code == 200
+    assert response.status_code == 400
     body = response.json()
-    assert body["status"] == "completed"
-    assert body["metadata"]["matchTitle"] == "MVP Test Match"
+    assert body["code"] == "recording_source_required"
+    assert "缺少录制或视频信息" in body["message"]
+    assert {job["id"] for job in client.get("/api/analysis/jobs").json()} == existing_ids
 
 
 def test_analysis_job_list_returns_empty_for_no_jobs(tmp_path):
@@ -145,6 +156,7 @@ def test_analysis_job_list_merges_persisted_active_and_skips_malformed(tmp_path)
 
 def test_analysis_jobs_endpoint_lists_created_jobs():
     payload = {
+        "videoId": upload_test_video("list-route.mp4"),
         "metadata": {
             "fileName": "list-route.mp4",
             "fileSize": 4321,
@@ -167,7 +179,8 @@ def test_analysis_jobs_endpoint_lists_created_jobs():
     jobs = list_response.json()
     listed = next(job for job in jobs if job["id"] == job_id)
     assert listed["metadata"]["matchTitle"] == "List Route Match"
-    assert listed["status"] == "completed"
+    assert listed["status"] == "queued"
+    assert listed["analysisMode"] == "limited"
 
 
 def test_delete_completed_analysis_job_removes_persisted_artifacts(monkeypatch, tmp_path):
@@ -1631,6 +1644,7 @@ def test_pipeline_reports_unavailable_overlay_when_yolo_is_disabled(tmp_path):
 
 def test_analysis_artifact_endpoint_returns_browser_safe_json():
     payload = AnalysisJobCreate(
+        videoId=upload_test_video("artifact.mp4"),
         metadata={
             "fileName": "artifact.mp4",
             "fileSize": 16,
@@ -1669,6 +1683,7 @@ def test_analysis_artifact_endpoint_returns_browser_safe_json():
 
 def test_analysis_artifact_endpoint_accepts_missing_ball_overlay_as_known_artifact():
     payload = AnalysisJobCreate(
+        videoId=upload_test_video("missing-ball-artifact.mp4"),
         metadata={
             "fileName": "missing-ball-artifact.mp4",
             "fileSize": 16,

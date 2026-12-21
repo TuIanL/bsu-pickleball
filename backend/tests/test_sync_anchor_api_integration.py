@@ -298,6 +298,8 @@ def test_confirmed_revision_is_reused_by_two_analysis_parents_and_invalidated_on
     }
     first = coordinator.create_multiview_job(AnalysisJobCreate.model_validate(late_payload))
     second = coordinator.create_multiview_job(AnalysisJobCreate.model_validate(joint_payload))
+    assert first.analysisMode != "demo"
+    assert second.analysisMode != "demo"
     assert first.syncCalibrationRevision == second.syncCalibrationRevision == 1
     assert len(first.sourceJobs) == 2
     assert second.executionMode == "joint_tracking_v2"

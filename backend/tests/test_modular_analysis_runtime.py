@@ -347,6 +347,7 @@ def test_api_preview_and_module_submission_share_contract(runtime, isolated_sett
         assert connection.execute("SELECT COUNT(*) FROM analysis_jobs").fetchone()[0]==0
     created=client.post("/api/analysis/jobs",json={"metadata":metadata().model_dump(),"analysisEngine":"modular_v1","modularRequest":req.model_dump(mode="json")})
     assert created.status_code==200,created.text
+    assert created.json()["analysisMode"] != "demo"
     job_id=created.json()["id"]
     manifest=client.get("/api/analysis/jobs/"+job_id+"/manifest")
     assert manifest.status_code==200 and manifest.json()["status"]=="queued"
