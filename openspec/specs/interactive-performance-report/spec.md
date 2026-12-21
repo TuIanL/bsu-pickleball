@@ -6,17 +6,18 @@
 ## Requirements
 ### Requirement: Report-first entry experience
 
-The system SHALL provide a product demo experience where users can enter a pickleball post-session analysis report through the layered overview, visual analysis workspace, and focused report detail pages rather than relying on one long report-first scrolling page.
+系统 SHALL 以比赛库作为默认入口。用户 SHALL 通过选中的比赛工作区进入对应的视觉分析和报告详情页，不再通过已退役的演示首页进入。
 
-#### Scenario: User opens the site on desktop
+#### Scenario: 用户在桌面端打开网站
 
-- **WHEN** the user loads the website on a desktop viewport
-- **THEN** the first viewport presents the platform name, product value, current demo match context, and clear entry points into visual analysis and report detail workflows
+- **WHEN** 用户在桌面视口中打开网站
+- **THEN** 首屏 SHALL 以比赛库作为默认目的地
+- **AND** 用户 SHALL 仍可从选中的比赛工作区进入已完成分析
 
-#### Scenario: User opens the site on mobile
+#### Scenario: 用户在移动端打开网站
 
-- **WHEN** the user loads the website on a mobile viewport
-- **THEN** the overview, visual analysis entry, and report entry controls remain visible in a vertically stacked layout without text overlap or horizontal scrolling
+- **WHEN** 用户在移动视口中打开网站
+- **THEN** 比赛库 SHALL 仍是默认目的地，并保持纵向布局、文字不重叠且无横向滚动
 
 ### Requirement: Core metric summary
 The system SHALL display a concise summary of pickleball performance metrics using structured analysis data, with demo routes using local demo data and completed real job routes using algorithm-derived movement and player-tracking metrics where available.
