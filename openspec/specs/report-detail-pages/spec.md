@@ -5,19 +5,28 @@
 定义报告详情页族：分类型的报告页、指标与解读、可视化与训练建议桥接，以及按 Job 的报告数据、报告状态、轻量加载与来源元数据，并把报告收敛为 Workspace 的一个 view。
 ## Requirements
 ### Requirement: Typed report detail pages
-The system SHALL provide focused report pages for supported analysis types.
 
-#### Scenario: User opens movement report
-- **WHEN** the user opens `/reports/movement`
-- **THEN** the system presents movement or court coverage analysis with metrics, path or balance visualization, and coach-readable interpretation
+系统 SHALL 为受支持的分析类型提供专门报告页；仅当权威报告包含诊断证据时，才 SHALL 渲染诊断内容。
 
-#### Scenario: User opens diagnosis report
-- **WHEN** the user opens `/reports/diagnosis`
-- **THEN** the system presents motion diagnosis content with evidence, severity, suggested correction, and links to relevant training recommendations
+#### Scenario: 用户打开移动报告
 
-#### Scenario: User opens a removed landing report
-- **WHEN** the user opens `/reports/landing`
-- **THEN** the system shows a stable fallback or redirects to the analysis details page instead of rendering a current real-job landing analysis
+- **WHEN** 用户打开 `/reports/movement`
+- **THEN** 系统 SHALL 展示移动或场地覆盖分析、指标、路径或平衡可视化，以及教练可读的解释
+
+#### Scenario: 用户打开含诊断证据的动作诊断报告
+
+- **WHEN** 用户打开 `/reports/diagnosis`，且权威报告包含诊断证据
+- **THEN** 系统 SHALL 展示动作诊断证据、严重程度和纠正建议，并在报告内提供相关练习建议
+
+#### Scenario: 用户打开无诊断证据的动作诊断报告
+
+- **WHEN** 用户打开 `/reports/diagnosis`，且报告不含诊断证据
+- **THEN** 系统 SHALL 隐藏诊断卡片，不渲染固定的不可用占位或空卡片
+
+#### Scenario: 用户打开已移除的落点报告
+
+- **WHEN** 用户打开 `/reports/landing`
+- **THEN** 系统 SHALL 显示稳定的备用状态或重定向到分析详情页，不得将其渲染为当前真实任务的落点分析
 
 ### Requirement: Report metrics and interpretation
 Each report detail page SHALL pair numeric metrics with explanatory coaching context.
@@ -34,11 +43,14 @@ Report detail pages SHALL include visual analysis elements appropriate to the se
 - **THEN** the system shows a chart, mini court map, heat visualization, route visualization, movement path, skill rating, or equivalent visual module that matches the selected report type
 
 ### Requirement: Report-to-training bridge
-Report detail pages SHALL provide a clear path from findings to recommended practice.
 
-#### Scenario: User sees a trainable weakness
-- **WHEN** a report detail page identifies a weakness or improvement area
-- **THEN** the system shows a training recommendation link or action related to that finding
+报告详情页 SHALL 在报告内清楚呈现从发现到练习建议的关联，且 MUST NOT 导航到已隐藏的 `/training` 路由。
+
+#### Scenario: 报告指出可训练的弱项
+
+- **WHEN** 报告详情页指出弱项或可改进之处
+- **THEN** 系统 SHALL 在报告内展示相关练习建议
+- **AND** SHALL NOT 展示导航到 `/training` 的操作
 
 ### Requirement: Local mock report data
 Report detail pages SHALL render from structured local mock data.
