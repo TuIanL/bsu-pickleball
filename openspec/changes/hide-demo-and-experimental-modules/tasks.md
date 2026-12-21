@@ -32,4 +32,4 @@
 
 - [x] 6.1 通过 OpenSpec 变更和全量 strict validation
 - [x] 6.2 通过前端 lint、TypeScript、Vitest、后端 pytest 与 Ruff
-- [ ] 6.3 在指定分支创建中文 conventional commits，并 push 该分支
+- [x] 6.3 在指定分支创建中文 conventional commits，并 push 该分支
