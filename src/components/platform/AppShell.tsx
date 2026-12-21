@@ -30,7 +30,7 @@ export function AppShell({ shellMode, navigationSection, children, onNavigate }:
           <div className="mx-auto flex max-w-[1480px] items-center gap-4 px-4 py-3 sm:px-6 lg:px-8">
             <button
               className="group flex min-w-0 items-center gap-3 text-left"
-              onClick={() => onNavigate("/")}
+              onClick={() => onNavigate("/library")}
               type="button"
             >
               <span className="grid size-11 shrink-0 place-items-center rounded-2xl border border-[var(--ui-brand)]/30 bg-[var(--ui-brand-soft)] text-[var(--ui-brand-deep)] shadow-[0_0_28px_rgba(34,197,94,0.22)] transition group-hover:scale-105">

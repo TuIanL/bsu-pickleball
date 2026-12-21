@@ -275,12 +275,16 @@ export function LibraryItemWorkspace({ kind, sourceId, view, analysisJobId, quer
                 <button
                   key={tab.key}
                   disabled={locked}
-                  className={`-mb-px shrink-0 border-b-2 px-4 py-2.5 text-sm font-bold transition disabled:cursor-not-allowed disabled:text-[var(--capture-text-muted,#8f9d96)]/60 ${effectiveView === tab.key ? "border-[var(--capture-brand-primary,#23985b)] text-[var(--capture-brand-primary,#23985b)]" : "border-transparent text-[var(--capture-text-secondary,#64736c)] hover:text-[var(--capture-text-primary,#182b24)]"}`}
+                  className={`-mb-px inline-flex shrink-0 items-center gap-2 border-b-2 px-4 py-2.5 text-sm font-bold transition disabled:cursor-not-allowed disabled:text-[var(--capture-text-muted,#8f9d96)]/60 ${effectiveView === tab.key ? "border-[var(--capture-brand-primary,#23985b)] text-[var(--capture-brand-primary,#23985b)]" : "border-transparent text-[var(--capture-text-secondary,#64736c)] hover:text-[var(--capture-text-primary,#182b24)]"}`}
                   onClick={() => goView(tab.key)}
                   title={lockReason}
                   type="button"
                 >
-                  {tab.label}
+                  {tab.key === "trajectory" ? (
+                    <>{tab.label}<span className="rounded-full border border-violet-300 bg-violet-50 px-2 py-0.5 text-[0.65rem] font-black text-violet-800">实验</span></>
+                  ) : tab.key === "technical" && selectedJob?.analysisKind === "multiview" ? (
+                    <>{tab.label}<span className="rounded-full border border-amber-300 bg-amber-50 px-2 py-0.5 text-[0.65rem] font-black text-amber-800">诊断</span></>
+                  ) : tab.label}
                 </button>
               );
             })}

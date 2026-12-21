@@ -1,6 +1,6 @@
 import { importedDualSource } from "../../test/prerecordedImportFixture";
 import { afterEach, describe, expect, it, vi, type Mock } from "vitest";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { LibraryItemViewModel } from "../../services/libraryAdapter";
 import { LibraryItemWorkspace } from "./LibraryItemWorkspace";
 import { parseLocation } from "../../app/router";
@@ -73,6 +73,22 @@ function item(partial: Partial<LibraryItemViewModel>): LibraryItemViewModel {
 }
 
 describe("LibraryItemWorkspace 分析入口", () => {
+  it("球路和多摄技术详情入口分别标注实验与诊断", async () => {
+    (resolveLibraryItemByRef as Mock).mockResolvedValue(item({
+      ref: { kind: "sync_recording", sourceId: "sync-badges" },
+      sourceType: "sync_recording",
+      analysisState: "succeeded",
+      primaryAnalysisJobId: "job-multiview",
+      analysisJobs: [{ id: "job-multiview", status: "completed", analysisKind: "multiview", createdAt: "2026-08-03T00:00:00Z" }],
+    }));
+    render(<RoutedLibraryItemWorkspace kind="sync_recording" sourceId="sync-badges" view="overview" onNavigate={vi.fn()} />);
+
+    const trajectoryTab = await screen.findByRole("button", { name: /球路/ });
+    expect(within(trajectoryTab).getByText("实验")).toBeTruthy();
+    const technicalTab = screen.getByRole("button", { name: /技术详情/ });
+    expect(within(technicalTab).getByText("诊断")).toBeTruthy();
+  });
+
   it("未分析的单摄录制显示「开始分析」且跳转到分析创建页（不落入结果空态）", async () => {
     const onNavigate = vi.fn();
     const target = item({
@@ -270,7 +286,7 @@ describe("LibraryItemWorkspace 分析入口", () => {
     window.history.replaceState({}, "", "/library/sync_recording/sync-1?view=analysis&analysisJob=old&t=9");
     render(<RoutedLibraryItemWorkspace kind="sync_recording" sourceId="sync-1" view="analysis" onNavigate={onNavigate} />);
     await screen.findByText("vision:old");
-    fireEvent.click(screen.getByRole("button", { name: "球路" }));
+    fireEvent.click(screen.getByRole("button", { name: /球路/ }));
     expect(onNavigate).toHaveBeenLastCalledWith(expect.stringMatching(/analysisJob=old/), { replace: true });
     expect(onNavigate.mock.calls.at(-1)?.[0]).toContain("t=9");
   });
@@ -310,7 +326,7 @@ describe("LibraryItemWorkspace 分析入口", () => {
     render(<RoutedLibraryItemWorkspace kind="sync_recording" sourceId="sync-1" view="analysis" onNavigate={onNavigate} />);
 
     expect((await screen.findByTestId("vision-view")).getAttribute("data-embedded")).toBe("true");
-    fireEvent.click(screen.getByRole("button", { name: "球路" }));
+    fireEvent.click(screen.getByRole("button", { name: /球路/ }));
     expect(onNavigate).toHaveBeenLastCalledWith(expect.stringContaining("displayView=cam_2"), { replace: true });
     expect(onNavigate.mock.calls.at(-1)?.[0]).toContain("analysisJob=old");
   });

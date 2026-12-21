@@ -130,7 +130,7 @@ export function AppSidebar({ navigationSection, onNavigate }: AppSidebarProps) {
 
   return (
     <aside className="fixed left-0 top-0 bottom-0 w-16 sm:w-[216px] bg-[var(--capture-sidebar-bg,#fafcfb)] border-r border-[var(--capture-sidebar-border,#dce5e0)] flex flex-col z-40">
-      <button className="flex items-center justify-center gap-2 px-2 sm:justify-start sm:px-4 h-16 shrink-0 w-full text-left hover:bg-[var(--capture-surface-soft,#f7faf8)] transition" onClick={() => onNavigate("/")} type="button">
+      <button className="flex items-center justify-center gap-2 px-2 sm:justify-start sm:px-4 h-16 shrink-0 w-full text-left hover:bg-[var(--capture-surface-soft,#f7faf8)] transition" onClick={() => onNavigate("/library")} type="button">
         <span className="grid size-9 shrink-0 place-items-center rounded-xl border border-[var(--capture-brand-primary,#23985b)]/30 bg-[var(--capture-brand-soft,#ddf1e5)] text-[var(--capture-brand-strong,#197947)]">
           <Activity size={20} aria-hidden="true" />
         </span>

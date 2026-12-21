@@ -164,7 +164,6 @@ export function NewAnalysisPage({ onNavigate }: { onNavigate: NavigateFn }) {
         recordingSessionId: videoId === videoIdParam ? recordingId : undefined,
         calibrationId,
         frameStride: 2,
-        useDemoFallback: false,
         enableModelInference,
         enablePoseInference,
         useRallyContext: analysisFlow === "new",

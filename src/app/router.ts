@@ -53,11 +53,11 @@ const routeMeta = {
 
 export function parsePath(pathname: string): RouteState {
   if (pathname === "/" || pathname === "") {
-    return { name: "landing", path: "/", ...routeMeta.landing };
+    return { name: "library", path: "/library", ...routeMeta.library };
   }
 
-  if (pathname === "/workspace") {
-    // D10：工作台保留路由但 canonical redirect 到比赛库（App 层负责 replaceState）
+  if (pathname === "/workspace" || pathname === "/training" || pathname === "/hardware") {
+    // 旧入口统一规范化到比赛库，由 App 使用 replaceState 更新地址。
     return { name: "library", path: "/library", ...routeMeta.library };
   }
 
@@ -248,14 +248,6 @@ export function parsePath(pathname: string): RouteState {
 
   if (pathname === "/vision") {
     return { name: "vision", path: "/vision", ...routeMeta.vision };
-  }
-
-  if (pathname === "/training") {
-    return { name: "training", path: "/training", ...routeMeta.training };
-  }
-
-  if (pathname === "/hardware") {
-    return { name: "hardware", path: "/hardware", ...routeMeta.hardware };
   }
 
   if (pathname.startsWith("/reports/")) {

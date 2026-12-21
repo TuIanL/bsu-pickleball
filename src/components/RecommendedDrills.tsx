@@ -1,16 +1,16 @@
-import { ArrowRight } from "lucide-react";
 import type { NavigateFn } from "../app/navigationTypes";
 import { supportedReportTypes } from "../app/router";
-import { drillRecommendations } from "../data/demoData";
 import type { DrillRecommendation } from "../types/report";
 
 export function RecommendedDrills({
-  drills = drillRecommendations,
+  drills = [],
   onNavigate,
 }: {
   drills?: DrillRecommendation[];
   onNavigate: NavigateFn;
 }) {
+  if (drills.length === 0) return null;
+
   return (
     <section className="sport-card p-5 sm:p-6">
       <div className="flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
@@ -18,10 +18,6 @@ export function RecommendedDrills({
           <p className="text-xs font-bold uppercase tracking-[0.18em] text-[var(--ui-brand-deep)]">推荐训练</p>
           <h2 className="mt-2 text-2xl font-black text-[var(--ui-ink)]">数据变成训练任务</h2>
         </div>
-        <button className="quiet-button px-4 py-2.5" onClick={() => onNavigate("/training")} type="button">
-          查看完整计划
-          <ArrowRight size={16} aria-hidden="true" />
-        </button>
       </div>
       <DrillGrid drills={drills} onNavigate={onNavigate} />
     </section>
@@ -52,9 +48,6 @@ function DrillGrid({
           <p className="mt-3 text-sm leading-6 text-slate-600">{drill.goal}</p>
           <p className="mt-4 rounded-2xl bg-[var(--ui-surface-soft)] p-3 text-xs leading-5 text-slate-600">{drill.evidence}</p>
           <div className="mt-4 flex flex-wrap gap-2">
-            <button className="green-button px-3 py-2 text-xs" onClick={() => onNavigate("/training")} type="button">
-              加入训练计划
-            </button>
             <button
               className="quiet-button px-3 py-2 text-xs"
               onClick={() => onNavigate(`/reports/${supportedReportTypes.includes(drill.linkedReport) ? drill.linkedReport : "movement"}`)}

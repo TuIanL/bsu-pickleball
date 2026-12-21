@@ -159,15 +159,13 @@ describe("analysis job compatibility", () => {
         level: "MVP",
       },
       videoId: "video-real",
-      useDemoFallback: false,
     })).rejects.toMatchObject({
       name: "AnalysisApiError",
       isNetworkError: true,
     });
   });
 
-  it("only uses the local job list when demo fallback is explicit", async () => {
-    vi.spyOn(globalThis, "fetch").mockRejectedValue(new Error("backend offline"));
+  it("does not create or read local demo jobs when the backend fails", async () => {
     const metadata = {
       fileName: "demo.mp4",
       matchTitle: "样例任务",
@@ -179,10 +177,28 @@ describe("analysis job compatibility", () => {
       level: "MVP" as const,
     };
 
-    const demoJob = await createAnalysisJob({ metadata, useDemoFallback: true });
+    window.localStorage.setItem("pre-pickleball-analysis-jobs", JSON.stringify({
+      "job-local-demo": {
+        summary: { id: "job-local-demo", analysisMode: "demo", metadata, stages: [] },
+        report: { source: "job", jobId: "job-local-demo" },
+      },
+    }));
+    vi.spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(new Response(JSON.stringify({ detail: "source required" }), {
+        status: 400,
+        headers: { "content-type": "application/json" },
+      }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ detail: "database unavailable" }), {
+        status: 503,
+        headers: { "content-type": "application/json" },
+      }))
+      .mockResolvedValueOnce(new Response("missing", { status: 404 }))
+      .mockResolvedValueOnce(new Response("missing", { status: 404 }));
+
+    await expect(createAnalysisJob({ metadata })).rejects.toMatchObject({ status: 400 });
     await expect(listAnalysisJobs()).rejects.toMatchObject({ name: "AnalysisApiError" });
-    await expect(listAnalysisJobs({ useDemoFallback: true })).resolves.toEqual([demoJob]);
-    await expect(getAnalysisReport(demoJob.id)).resolves.toMatchObject({ source: "job", jobId: demoJob.id });
+    await expect(getAnalysisReport("job-local-demo")).resolves.toBeNull();
+    await expect(getAnalysisResult("job-local-demo")).resolves.toBeNull();
   });
 
   it("treats a missing historical shot-rally artifact as unavailable", async () => {

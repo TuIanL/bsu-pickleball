@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ReactNode } from "react";
 import type { AnalysisJobSummary, AnalysisPipelineResult } from "../types/report";
@@ -85,22 +85,25 @@ describe("VisionPage 双摄协同详情快捷入口", () => {
     expect((await screen.findByTestId('video-analysis-card')).getAttribute('data-seek-ms')).toBe('30000');
   });
 
-  it("双摄协同完成态展示入口，点击直达协同详情", async () => {
+  it("双摄协同入口位于技术详情并标注诊断，球路入口标注实验", async () => {
     const { onNavigate } = renderPage(makeJob());
-    const button = await screen.findByRole("button", { name: "查看双摄协同详情" });
+    const button = await screen.findByRole("button", { name: /技术详情/ });
+    expect(within(button).getByText("诊断")).toBeTruthy();
     fireEvent.click(button);
     expect(onNavigate).toHaveBeenCalledWith(
       expect.stringContaining("/analysis/job-vision/multiview"),
     );
-    expect(screen.getByRole("button", { name: "查看球路" })).toBeTruthy();
+    expect(onNavigate.mock.calls.flat().join(" ")).not.toContain("/training");
+    const trajectoryButton = screen.getByRole("button", { name: /查看球路/ });
+    expect(within(trajectoryButton).getByText("实验")).toBeTruthy();
     expect(screen.queryByText("双摄球路分析")).toBeNull();
     expect(screen.queryByText("六维雷达评分")).toBeNull();
   });
 
   it("非双摄协同任务不展示入口", async () => {
     renderPage(makeJob({ analysisKind: "single_view" }));
-    await screen.findByRole("button", { name: "查看球路" });
-    expect(screen.queryByRole("button", { name: "查看双摄协同详情" })).toBeNull();
+    await screen.findByRole("button", { name: /查看球路/ });
+    expect(screen.queryByRole("button", { name: /技术详情/ })).toBeNull();
   });
 
   it("冻结名册任务缺少通过的四人质量产物时展示质量不足", async () => {
@@ -166,5 +169,11 @@ describe("VisionPage 双摄协同详情快捷入口", () => {
     expect(screen.getAllByText("位置热力图").length).toBeGreaterThan(0);
     expect(screen.getAllByText("位置散点图").length).toBeGreaterThan(0);
     expect(screen.getByText("区域空间热力图")).toBeTruthy();
+  });
+
+  it("分析页不显示训练计划跳转按钮", async () => {
+    renderPage(makeJob({ analysisKind: "single_view" }));
+    await screen.findByRole("button", { name: /查看球路/ });
+    expect(screen.queryByRole("button", { name: /查看相关训练|打开训练计划|训练计划/ })).toBeNull();
   });
 });

@@ -2,7 +2,6 @@ import { Component, lazy, Suspense, useEffect, useMemo, useState, type ReactNode
 import type { AnalysisJobSummary } from "../types/report";
 import type { RouteState, NavigateFn } from "./navigationTypes";
 import { buildLibraryWorkspacePath } from "../services/libraryAnalysisVersion";
-const LandingPage = lazy(() => import("../pages/LandingPage").then((m) => ({ default: m.LandingPage })));
 const CaptureHomePage = lazy(() => import("../pages/CaptureHomePage").then((m) => ({ default: m.CaptureHomePage })));
 const CaptureWizardPage = lazy(() => import("../pages/CaptureWizardPage").then((m) => ({ default: m.CaptureWizardPage })));
 const CaptureConsolePage = lazy(() => import("../pages/CaptureConsolePage"));
@@ -11,8 +10,6 @@ const RecordingWorkspacePage = lazy(() => import("../pages/RecordingWorkspacePag
 const RecordingAnalyzePage = lazy(() => import("../pages/RecordingAnalyzePage").then((m) => ({ default: m.RecordingAnalyzePage })));
 const MultiViewAnalysisSetupPage = lazy(() => import("../pages/MultiViewAnalysisSetupPage").then((m) => ({ default: m.MultiViewAnalysisSetupPage })));
 const SyncCalibrationWorkbenchPage = lazy(() => import("../pages/SyncCalibrationWorkbenchPage").then((m) => ({ default: m.SyncCalibrationWorkbenchPage })));
-const HardwarePage = lazy(() => import("../pages/HardwarePage").then((m) => ({ default: m.HardwarePage })));
-const TrainingPage = lazy(() => import("../pages/TrainingPage").then((m) => ({ default: m.TrainingPage })));
 const CameraHubPage = lazy(() => import("../pages/CameraHubPage").then((m) => ({ default: m.CameraHubPage })));
 const AnalysisJobPage = lazy(() => import("../pages/AnalysisJobPage").then((m) => ({ default: m.AnalysisJobPage })));
 const AnalysisDetailsPage = lazy(() => import("../pages/AnalysisDetailsPage").then((m) => ({ default: m.AnalysisDetailsPage })));
@@ -104,10 +101,6 @@ export function AppRouter({ route, onNavigate, recentJob }: AppRouterProps) {
         return <ReportPage jobId={"jobId" in route ? route.jobId : undefined} reportType={route.reportType} onNavigate={onNavigate} />;
       case "camera-hub":
         return <CameraHubPage onNavigate={onNavigate} />;
-      case "training":
-        return <TrainingPage onNavigate={onNavigate} />;
-      case "hardware":
-        return <HardwarePage onNavigate={onNavigate} />;
       case "recordingWorkspace":
         return <RecordingWorkspacePage sessionId={route.sessionId} onNavigate={onNavigate} />;
       case "recording-analyze": {
@@ -138,7 +131,7 @@ export function AppRouter({ route, onNavigate, recentJob }: AppRouterProps) {
         return <LibraryPage onNavigate={onNavigate} />;
       case "landing":
       default:
-        return <LandingPage onNavigate={onNavigate} />;
+        return <LibraryPage onNavigate={onNavigate} />;
     }
   }, [onNavigate, route, recentJob]);
   return (

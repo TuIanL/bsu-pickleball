@@ -793,7 +793,8 @@ export function VisionPage({ jobId, onNavigate, recentJob, seekToMs, embedded, o
                   type="button"
                 >
                   <Layers size={17} aria-hidden="true" />
-                  查看双摄协同详情
+                  技术详情
+                  <span className="rounded-full border border-amber-300 bg-amber-50 px-2 py-0.5 text-[0.68rem] font-black text-amber-800">诊断</span>
                 </button>
               )}
               <button
@@ -803,6 +804,7 @@ export function VisionPage({ jobId, onNavigate, recentJob, seekToMs, embedded, o
               >
                 <Route size={17} aria-hidden="true" />
                 查看球路
+                  <span className="rounded-full border border-violet-300 bg-violet-50 px-2 py-0.5 text-[0.68rem] font-black text-violet-800">实验</span>
               </button>
             </div>
           </section>
@@ -1564,7 +1566,7 @@ function HighlightsCard({
             <button
               className="rounded-2xl border border-[var(--ui-border)] bg-[var(--ui-surface)]/70 p-4 text-left transition hover:border-[var(--ui-brand)]/35 hover:bg-[var(--ui-surface-green-tint)]"
               key={highlight.id}
-              onClick={() => onNavigate(highlight.tone === "training" ? "/training" : reportPath("movement"))}
+              onClick={() => onNavigate(reportPath("movement"))}
               type="button"
             >
               <div className="flex items-center justify-between gap-3">

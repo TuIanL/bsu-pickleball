@@ -45,6 +45,7 @@ export function ReportVisualization({
   diagnoses,
   movementPath,
 }: ReportVisualizationProps) {
+  if (definition.visualization === "diagnosis" && diagnoses.length === 0) return null;
   const Icon = iconMap[definition.visualization];
   const movementPolyline = movementPath
     .map((p) => `${p.x * 10},${COURT.toSvgY(p.y)}`)

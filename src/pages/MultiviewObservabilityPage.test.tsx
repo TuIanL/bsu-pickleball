@@ -120,6 +120,7 @@ describe("MultiviewObservabilityPage", () => {
   it("shows authoritative sync, independent fusion and refinement rejection semantics", async () => {
     renderPage(makeSummary());
     expect(await screen.findByText("联合运行状态")).toBeTruthy();
+    expect(screen.getByText("诊断")).toBeTruthy();
     expect((await screen.findAllByText("authoritative")).length).toBeGreaterThanOrEqual(1);
     expect(screen.getAllByText("source_pts").length).toBeGreaterThanOrEqual(2);
     expect(screen.getAllByText("rejected_by_safety_gate").length).toBeGreaterThanOrEqual(1);

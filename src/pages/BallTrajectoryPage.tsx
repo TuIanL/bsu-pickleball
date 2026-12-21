@@ -213,7 +213,10 @@ export function BallTrajectoryPage({ jobId, onNavigate, embedded, onSelectView }
         <div className="grid min-h-[62vh] place-items-center text-center">
           <div>
             <Loader2 className="mx-auto animate-spin text-[var(--ui-brand-deep)]" size={28} aria-hidden="true" />
-            <h1 className="mt-4 text-xl font-bold text-[var(--ui-ink-alt)]">正在构建球路</h1>
+            <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
+              <h1 className="text-xl font-bold text-[var(--ui-ink-alt)]">正在构建球路</h1>
+              <span className="rounded-full border border-violet-300 bg-violet-50 px-2.5 py-1 text-xs font-black text-violet-800">实验</span>
+            </div>
             <p className="mt-2 text-sm text-[var(--ui-text-secondary-alt)]">读取清洗轨迹并生成球路视图…</p>
           </div>
         </div>
@@ -247,7 +250,10 @@ export function BallTrajectoryPage({ jobId, onNavigate, embedded, onSelectView }
             <span className="mx-auto grid size-12 place-items-center rounded-lg bg-[var(--ui-surface-neutral)] text-[var(--ui-text-secondary-alt)]">
               {failed ? <AlertCircle size={24} aria-hidden="true" /> : <Route size={24} aria-hidden="true" />}
             </span>
-            <h1 className="mt-5 text-2xl font-bold text-[var(--ui-ink-alt)]">{failed ? "球路读取失败" : "暂无可用球路"}</h1>
+            <div className="mt-5 flex flex-wrap items-center justify-center gap-2">
+              <h1 className="text-2xl font-bold text-[var(--ui-ink-alt)]">{failed ? "球路读取失败" : "暂无可用球路"}</h1>
+              <span className="rounded-full border border-violet-300 bg-violet-50 px-2.5 py-1 text-xs font-black text-violet-800">实验</span>
+            </div>
             <p className="mt-3 text-sm leading-6 text-[var(--ui-text-secondary-alt)]">
               {failed
                 ? errorMessage
@@ -282,6 +288,7 @@ export function BallTrajectoryPage({ jobId, onNavigate, embedded, onSelectView }
             </button>
             <div className="flex flex-wrap items-center gap-2">
               <span className="text-xs text-[var(--ui-text-muted-alt)]">任务 {jobId}</span>
+              <span className="rounded-full border border-violet-300 bg-violet-50 px-2.5 py-1 text-xs font-black text-violet-800">实验</span>
             </div>
             <h1 className="mt-3 text-3xl font-black text-[var(--ui-ink-alt)] sm:text-4xl">球路可视化</h1>
             <p className="mt-2 max-w-3xl text-sm leading-6 text-[var(--ui-text-secondary-alt)]">

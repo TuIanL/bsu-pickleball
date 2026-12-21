@@ -5,6 +5,8 @@ interface SkillRatingsProps {
 }
 
 export function SkillRatings({ ratings }: SkillRatingsProps) {
+  if (ratings.length === 0) return null;
+
   return (
     <section className="sport-card p-5 sm:p-6">
       <div className="flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">

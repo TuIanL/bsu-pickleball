@@ -1,9 +1,11 @@
 import { describe, expect, it } from "vitest";
 import {
+  adaptPipelineResultToReport,
   playerSideFromId,
   tracksToPlayerMarkers,
 } from "./pipelineReportAdapter";
-import type { AnalysisPipelineResult } from "../types/report";
+import type { AnalysisJobSummary, AnalysisPipelineResult } from "../types/report";
+import { demoAnalysisReport } from "../data/demoData";
 
 function makeResult(trackIds: string[]): AnalysisPipelineResult {
   return {
@@ -30,6 +32,29 @@ function makeResult(trackIds: string[]): AnalysisPipelineResult {
       heatmap: { rows: 0, cols: 0, cells: [] },
     },
   };
+}
+
+function makeJob(): AnalysisJobSummary {
+  return {
+    id: "job-adapter-test",
+    status: "completed",
+    stage: "report",
+    progress: 100,
+    createdAt: "2026-08-15T00:00:00Z",
+    updatedAt: "2026-08-15T00:00:00Z",
+    analysisMode: "limited",
+    metadata: {
+      fileName: "fixture.mp4",
+      matchTitle: "测试比赛",
+      venue: "测试球场",
+      matchDate: "2026-08-15",
+      matchFormat: "doubles",
+      cameraAngle: "elevated",
+      athleteLabel: "测试球员",
+      level: "MVP",
+    },
+    stages: [],
+  } as unknown as AnalysisJobSummary;
 }
 
 describe("tracksToPlayerMarkers (fix-multiview-player-identity D2)", () => {
@@ -78,5 +103,21 @@ describe("playerSideFromId", () => {
   it("非 canonical 返回 null", () => {
     expect(playerSideFromId("candidate_3", true)).toBeNull();
     expect(playerSideFromId("track_7", false)).toBeNull();
+  });
+});
+
+describe("pipeline 报告占位内容", () => {
+  it("不输出空动作诊断、固定推荐练习或移动数据完整度评分", () => {
+    const report = adaptPipelineResultToReport(makeJob(), makeResult(["Player_1"]), demoAnalysisReport);
+
+    expect(report.diagnoses).toEqual([]);
+    expect(report.drillRecommendations).toEqual([]);
+    expect(report.skillRatings).toEqual([]);
+    expect(report.reportDefinitions.some((definition) => definition.type === "diagnosis")).toBe(false);
+    expect(JSON.stringify(report)).not.toContain("移动数据完整度");
+  });
+
+  it("缺少显式报告模板时不提供 demo 默认报告", () => {
+    expect(() => adaptPipelineResultToReport(makeJob(), null)).toThrow("不提供 demo 默认报告");
   });
 });

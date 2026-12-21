@@ -8,8 +8,8 @@ import type { RouteState } from "./navigationTypes";
 describe("parsePath", () => {
   const cases: { pathname: string; expected: Partial<RouteState> }[] = [
     // Core product routes
-    { pathname: "/", expected: { name: "landing", path: "/", shellMode: "landing", navigationSection: null } },
-    { pathname: "", expected: { name: "landing", path: "/", shellMode: "landing", navigationSection: null } },
+    { pathname: "/", expected: { name: "library", path: "/library", shellMode: "standard", navigationSection: "library" } },
+    { pathname: "", expected: { name: "library", path: "/library", shellMode: "standard", navigationSection: "library" } },
     { pathname: "/upload", expected: { name: "upload", path: "/upload", shellMode: "landing", navigationSection: null } },
     { pathname: "/tasks", expected: { name: "tasks", path: "/tasks", shellMode: "standard", navigationSection: "analysis" } },
     { pathname: "/capture", expected: { name: "captureHome", path: "/capture", shellMode: "standard", navigationSection: "capture" } },
@@ -76,9 +76,9 @@ describe("parsePath", () => {
     { pathname: "/reports/diagnosis", expected: { name: "report", path: "/reports/diagnosis", reportType: "diagnosis", shellMode: "standard", navigationSection: "reports" } },
     // Camera
     { pathname: "/camera", expected: { name: "camera-hub", path: "/camera", shellMode: "standard", navigationSection: "devices" } },
-    // Training / Hardware
-    { pathname: "/training", expected: { name: "training", path: "/training", shellMode: "standard", navigationSection: "settings" } },
-    { pathname: "/hardware", expected: { name: "hardware", path: "/hardware", shellMode: "standard", navigationSection: "settings" } },
+    // v1.0 隐藏页面
+    { pathname: "/training", expected: { name: "library", path: "/library", shellMode: "standard", navigationSection: "library" } },
+    { pathname: "/hardware", expected: { name: "library", path: "/library", shellMode: "standard", navigationSection: "library" } },
     // Standalone vision
     { pathname: "/vision", expected: { name: "vision", path: "/vision", shellMode: "standard", navigationSection: "analysis" } },
     // Recording workspace
@@ -97,6 +97,15 @@ describe("parsePath", () => {
     for (const key of Object.keys(expected) as (keyof RouteState)[]) {
       expect(result[key]).toEqual(expected[key]);
     }
+  });
+
+  it.each(["/", "/training", "/hardware"]) ("redirects %s to the library route", (pathname) => {
+    expect(parseLocation(pathname, "")).toMatchObject({
+      name: "library",
+      path: "/library",
+      shellMode: "standard",
+      navigationSection: "library",
+    });
   });
 });
 
