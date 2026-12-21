@@ -721,9 +721,6 @@ export function AnalysisTasksPage({
               <RefreshCw size={16} aria-hidden="true" />
               {isRefreshing ? "刷新中" : "刷新任务"}
             </button>
-            <button className="quiet-button px-4 py-2.5" onClick={() => onNavigate("/vision")} type="button">
-              查看演示
-            </button>
           </div>
         </div>
         <div className="grid gap-3 rounded-3xl border border-[var(--ui-border)] bg-[var(--ui-surface)]/75 p-5 shadow-sm">

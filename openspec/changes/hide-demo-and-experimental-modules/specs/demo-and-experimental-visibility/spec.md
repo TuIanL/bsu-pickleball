@@ -14,6 +14,17 @@
 - **WHEN** 用户访问 `/training` 或 `/hardware`
 - **THEN** 系统 SHALL 使用 replace 导航到 `/library`
 
+#### Scenario: 用户访问不带任务的分析页或报告页
+
+- **WHEN** 用户访问 `/vision` 或 `/reports/<类型>`（路径中没有任务 ID）
+- **THEN** 系统 SHALL 使用 replace 导航到 `/library`
+- **AND** SHALL NOT 渲染样例报告
+
+#### Scenario: 页面显示演示入口
+
+- **WHEN** 用户查看任务列表、新建分析页或错误状态页
+- **THEN** 页面 SHALL NOT 提供「查看演示」类入口
+
 #### Scenario: 页面显示跳转入口
 
 - **WHEN** 用户查看报告页或分析页中的相关按钮
