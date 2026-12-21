@@ -164,7 +164,6 @@ export function NewAnalysisPage({ onNavigate }: { onNavigate: NavigateFn }) {
         recordingSessionId: videoId === videoIdParam ? recordingId : undefined,
         calibrationId,
         frameStride: 2,
-        useDemoFallback: false,
         enableModelInference,
         enablePoseInference,
         useRallyContext: analysisFlow === "new",
@@ -452,9 +451,6 @@ export function NewAnalysisPage({ onNavigate }: { onNavigate: NavigateFn }) {
           />}
 
           <div className="mt-6 flex flex-col gap-3 sm:flex-row">
-            <button className="quiet-button" onClick={() => onNavigate("/vision")} type="button">
-              查看演示工作台
-            </button>
             <button className="quiet-button" onClick={() => onNavigate(taskListPath(returnTaskContext))} type="button">
               查看任务管理
             </button>

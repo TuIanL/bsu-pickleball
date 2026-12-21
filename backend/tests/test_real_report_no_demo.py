@@ -165,6 +165,10 @@ def test_real_report_contains_zero_demo_conclusions() -> None:
     )
     assert report.source == "job"
     assert report.version == "analysis-report-v2"
+    assert report.diagnoses == []
+    assert report.drillRecommendations == []
+    assert report.skillRatings == []
+    assert all(definition.type != "diagnosis" for definition in report.reportDefinitions)
 
     strings = _report_payload_strings(report)
     joined = "\n".join(strings)

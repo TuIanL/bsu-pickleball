@@ -1,4 +1,3 @@
-import { demoAnalysisReport } from "../data/demoData";
 import type {
   AnalysisJobSummary,
   AnalysisPipelineResult,
@@ -14,21 +13,20 @@ export function isPipelineResult(value: AnalysisPipelineResult | AnalysisJobSumm
 }
 
 /**
- * @deprecated 前端不再为 real job 自行拼装报告（add-performance-insights-and-feedback-report Phase 1）。
+ * @deprecated 前端不再为 real Job 自行拼装报告。
  *
- * 真实任务的报告唯一权威是后端 `GET /api/analysis/jobs/{job_id}/report`；
- * 报告缺失时页面应显示显式"报告生成中/尚未生成"状态，而不是用 demo fallback
- * 或 pipeline result 在浏览器里拼一份"近似报告"（会造成双真值 + demo 泄漏）。
- *
- * 本函数仅为兼容既有单测/旧数据路径保留；新 runtime 不得调用。
- * `isPipelineResult` / `tracksToPlayerMarkers` / `playerSideFromId` 仍在正常使用。
+ * 真实任务报告以 `GET /api/analysis/jobs/{job_id}/report` 为唯一数据源；报告缺失时，
+ * 页面应显示明确状态。本函数仅为兼容旧数据路径保留，新 runtime 不得调用，也不提供 demo 默认报告。
  */
 export function adaptPipelineResultToReport(
   job: AnalysisJobSummary,
   result: AnalysisPipelineResult | null,
-  fallback: AnalysisReport = demoAnalysisReport
+  fallback?: AnalysisReport,
 ): AnalysisReport {
   if (!result) {
+    if (!fallback) {
+      throw new Error("缺少 pipeline 结果；adapter 要求显式提供报告模板且不提供 demo 默认报告");
+    }
     return {
       ...fallback,
       source: "job",
@@ -53,6 +51,10 @@ export function adaptPipelineResultToReport(
         },
       ],
     };
+  }
+
+  if (!fallback) {
+    throw new Error("adapter 要求显式提供报告模板且不提供 demo 默认报告");
   }
 
   const tracks = result.tracks;
@@ -211,38 +213,11 @@ export function adaptPipelineResultToReport(
           : result.artifacts.bounce_events_detail ?? "未启用弹跳检测或未生成清洗球轨迹。",
       },
     ],
-    diagnoses: [
-      {
-        id: "mvp-limited-diagnosis",
-        issue: "动作诊断暂不可用",
-        severity: "低",
-        evidence: "当前 MVP 未接入姿态动作诊断模型。",
-        suggestion: "先使用移动距离、速度和热力图作为训练反馈依据。",
-        expectedOutcome: "避免把样例动作诊断误认为上传视频结论。",
-        priority: "说明",
-      },
-    ],
+    diagnoses: [],
     trainingRecommendations: [],
-    drillRecommendations: [
-      {
-        id: "drill-court-coverage",
-        title: "场地覆盖与回位节奏",
-        goal: "围绕热区和移动路径做 5 组回位练习。",
-        duration: "18 分钟",
-        evidence: summary,
-        difficulty: "进阶",
-        linkedReport: "movement",
-      },
-    ],
+    drillRecommendations: [],
     shotRows: [],
-    skillRatings: [
-      {
-        id: "movement-coverage",
-        label: "移动数据完整度",
-        score: clamp(tracks.length * 8),
-        note: "分数来自可用轨迹点数量，不代表技术评分。",
-      },
-    ],
+    skillRatings: [],
     progressPoints: [
       {
         match: "本次上传",
@@ -281,7 +256,6 @@ function createReportDefinitions(
     totalDistance: number;
   }
 ): ReportDefinition[] {
-  const unavailable = "当前 MVP 未生成该类动作诊断数据。";
   const sourceNote = context.limited
     ? "未提供有效标定，移动报告处于有限模式。"
     : context.noTracks
@@ -303,18 +277,6 @@ function createReportDefinitions(
         note("movement-speed", context.noTracks ? "risk" : "advantage", "速度与覆盖", `平均速度 ${context.averageSpeed.toFixed(1)} ft/s，最高速度 ${context.maxSpeed.toFixed(1)} ft/s。`),
       ],
       trainingLink: "基于移动路径安排回位训练",
-    },
-    {
-      type: "diagnosis",
-      title: "动作诊断暂不可用",
-      eyebrow: "动作诊断报告",
-      summary: unavailable,
-      heroMetric: "N/A",
-      heroMetricLabel: "姿态诊断",
-      visualization: "diagnosis",
-      metrics: [metric("diagnosis-na", "alert", "动作诊断", "未接入", unavailable, "MVP 限制", 0)],
-      insights: [note("diagnosis-note", "training", "需要姿态模型", "RTMPose 或同等姿态模型接入后才能输出动作证据。")],
-      trainingLink: "先依据移动指标训练",
     },
   ];
 }

@@ -43,8 +43,11 @@ def make_metadata(**overrides) -> AnalysisUploadMetadata:
 
 
 def _create_completed_job(mock_analysis, metadata) -> object:
-    """创建一个 completed 状态的 demo 分析任务（可被删除）。"""
-    job = mock_analysis.create_analysis_job(AnalysisJobCreate(metadata=metadata))
+    """创建一个带测试 videoId 的 completed 任务，以验证删除清理。"""
+    job = mock_analysis._JOB_STORE.create_job(
+        AnalysisJobCreate(metadata=metadata, videoId="fixture-delete-video")
+    )
+    job = mock_analysis._JOB_STORE.update(job.id, status="completed", canonicalStatus="succeeded")
     assert job.status == "completed"
     return job
 
@@ -79,8 +82,9 @@ def test_delete_capture_job_removes_full_artifact_dir_preserves_recording(monkey
 
     take_dir = tmp_path / "take"
     take_dir.mkdir(parents=True, exist_ok=True)
-    # Historical fixture: a new submission with an invented Take must be rejected.
-    job = mock_analysis._JOB_STORE.create_job(AnalysisJobCreate(metadata=make_metadata(capture_take_id="CT_001")))
+    job = mock_analysis._JOB_STORE.create_job(
+        AnalysisJobCreate(metadata=make_metadata(), videoId="fixture-capture-video")
+    )
     job = mock_analysis._JOB_STORE.update(job.id, status="completed", canonicalStatus="succeeded")
     assert job.status == "completed"
     job.videoId = "capture-video"

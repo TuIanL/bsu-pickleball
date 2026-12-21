@@ -34,9 +34,6 @@ export function StatusState({
           <button className="quiet-button" onClick={() => onNavigate(backPath ?? "/analysis/tasks")} type="button">
             返回任务管理
           </button>
-          <button className="quiet-button" onClick={() => onNavigate("/vision")} type="button">
-            查看演示
-          </button>
         </div>
       </section>
     </PageFrame>

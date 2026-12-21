@@ -176,38 +176,11 @@ def build_real_performance_report(
                 ),
             },
         ],
-        diagnoses=[
-            {
-                "id": "mvp-limited-diagnosis",
-                "issue": "动作诊断暂不可用",
-                "severity": "低",
-                "evidence": "当前 MVP 未接入姿态动作诊断模型。",
-                "suggestion": "先使用移动距离、速度和热力图作为训练反馈依据。",
-                "expectedOutcome": "避免把样例动作诊断误认为上传视频结论。",
-                "priority": "说明",
-            }
-        ],
+        diagnoses=[],
         trainingRecommendations=[],
-        drillRecommendations=[
-            {
-                "id": "drill-court-coverage",
-                "title": "场地覆盖与回位节奏",
-                "goal": "围绕热区和移动路径做 5 组回位练习。",
-                "duration": "18 分钟",
-                "evidence": summary,
-                "difficulty": "进阶",
-                "linkedReport": "movement",
-            }
-        ],
+        drillRecommendations=[],
         shotRows=[],
-        skillRatings=[
-            {
-                "id": "movement-coverage",
-                "label": "移动数据完整度",
-                "score": min(100, max(0, point_count * 8)),
-                "note": "分数来自可用轨迹点数量，不代表技术评分。",
-            }
-        ],
+        skillRatings=[],
         progressPoints=[
             {
                 "match": "本次上传",
@@ -295,7 +268,6 @@ def _report_definitions(
     no_tracks: bool,
     insights_available: bool,
 ) -> list[dict]:
-    unavailable = "当前 MVP 未生成该类动作诊断数据。"
     source_note = "未提供有效标定，移动报告处于有限模式。" if limited else "来自上传视频的 pipeline 结果。"
     if no_tracks and not limited:
         source_note = "pipeline 已完成，但没有检测到可用球员轨迹。"
@@ -347,20 +319,6 @@ def _report_definitions(
                 ),
             ],
             "trainingLink": "基于移动路径安排回位训练",
-        },
-        {
-            "type": "diagnosis",
-            "title": "动作诊断暂不可用",
-            "eyebrow": "动作诊断报告",
-            "summary": unavailable,
-            "heroMetric": "N/A",
-            "heroMetricLabel": "姿态诊断",
-            "visualization": "diagnosis",
-            "metrics": [_metric("diagnosis-na", "alert", "动作诊断", "未接入", unavailable, "MVP 限制", 0)],
-            "insights": [
-                _note("diagnosis-note", "training", "需要姿态模型", "RTMPose 或同等姿态模型接入后才能输出动作证据。")
-            ],
-            "trainingLink": "先依据移动指标训练",
         },
     ]
 

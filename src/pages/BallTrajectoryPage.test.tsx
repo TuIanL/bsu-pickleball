@@ -70,6 +70,7 @@ describe("BallTrajectoryPage 空态返回导航", () => {
     renderPage();
 
     expect(await screen.findByText("暂无可用球路")).toBeTruthy();
+    expect(screen.getByText("实验")).toBeTruthy();
     expect(screen.getByRole("button", { name: "返回任务管理" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "返回视觉分析" })).toBeTruthy();
   });

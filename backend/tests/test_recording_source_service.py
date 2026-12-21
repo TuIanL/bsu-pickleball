@@ -75,6 +75,9 @@ def test_track_and_session_consistency(registered):
 def jobs(tmp_path):
     return JobStore(StorageService(Settings(
         data_dir=tmp_path, outputs_dir=tmp_path / "out", uploads_dir=tmp_path / "in",
+        calibrations_dir=tmp_path / "calibrations", tmp_dir=tmp_path / "tmp",
+        recordings_dir=tmp_path / "recordings", match_state_candidate_dir=tmp_path / "match-state",
+        cameras_dir=tmp_path / "cameras", static_test_frames_dir=tmp_path / "test-frames",
         database_path=tmp_path / "app.db", analysis_control_database_path=tmp_path / "jobs.db",
     )))
 
@@ -106,7 +109,7 @@ def test_record_lifecycle(jobs, status):
 
 
 def test_legacy_and_corrupt_records(jobs):
-    job = jobs.create_job(request(), job_id="old")
+    job = jobs.create_job(request(videoId="fixture-legacy-video"), job_id="old")
     before = jobs.control_plane.get("old")
     assert jobs.get("old").recordingSourceSnapshot is None
     assert jobs.control_plane.get("old") == before
@@ -158,7 +161,10 @@ def test_location_containment_and_legacy_read(jobs, tmp_path, monkeypatch):
     from app.services import job_artifact_location as locations
     from app.schemas.analysis import AnalysisJobSummary
     storage = jobs.storage
-    old = jobs.create_job(request(meta={"session_dir": str(tmp_path / "spoof")}), job_id="old")
+    old = jobs.create_job(
+        request(videoId="fixture-legacy-video", meta={"session_dir": str(tmp_path / "spoof")}),
+        job_id="old",
+    )
     storage.write_json_atomic(storage.output_json_path(old.id), {"published": True})
     reader = AnalysisJobSummary.model_validate(storage.read_json(storage.job_json_path("old")))
     assert storage.read_json(storage.output_json_path(reader.id))["published"]
@@ -254,7 +260,9 @@ def test_legacy_creation_and_required(api, registered, jobs):
             assert response.json()["code"] == "recording_source_required"
         if status == 200:
             assert "recordingSourceSnapshot" not in response.text
-            assert jobs.get(response.json()["id"]).recordingSourceSnapshot.captureTakeId == "t"
+            created = jobs.get(response.json()["id"])
+            assert created.recordingSourceSnapshot.captureTakeId == "t"
+            assert created.analysisMode in {"real", "limited"}
     assert len(jobs.list()) == 1
 
 

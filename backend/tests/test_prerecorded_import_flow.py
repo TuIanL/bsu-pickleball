@@ -859,6 +859,7 @@ def test_delete_blocked_by_analysis_references(env, monkeypatch, reference):
             ),
         )
         job = store.create_job(payload)
+        assert job.analysisMode != "demo"
         store.update(job.id, status="completed")
         monkeypatch.setattr(mock_analysis, "_STORAGE", storage)
         monkeypatch.setattr(mock_analysis, "_JOB_STORE", store)

@@ -1,5 +1,5 @@
 import { useState, useEffect, useMemo } from "react";
-import { ArrowRight, Dumbbell } from "lucide-react";
+import { ArrowRight } from "lucide-react";
 import type {
   AnalysisReport,
   NavigateFn,
@@ -285,10 +285,6 @@ export function ReportPage({
           <div className="rounded-3xl border border-[var(--ui-brand)]/25 bg-[var(--ui-brand-solid)]/10 p-6">
             <span className="text-sm font-bold text-[var(--ui-brand-deep)]">{definition.heroMetricLabel}</span>
             <strong className="mt-4 block text-5xl font-black text-[var(--ui-success-deep)]">{definition.heroMetric}</strong>
-            <button className="mt-6 green-button w-full" onClick={() => onNavigate("/training")} type="button">
-              查看相关训练
-              <ArrowRight size={16} aria-hidden="true" />
-            </button>
           </div>
         </div>
       </section>
@@ -322,13 +318,13 @@ export function ReportPage({
         </section>
       ) : null}
 
-      <div className="mt-6">
+      {definition.visualization !== "diagnosis" || analysis.diagnoses.length > 0 ? <div className="mt-6">
         <ReportVisualization
           definition={definition}
           diagnoses={analysis.diagnoses}
           movementPath={analysis.session.movementPath}
         />
-      </div>
+      </div> : null}
 
       <section className="mt-6 grid gap-4 lg:grid-cols-[0.78fr_1.22fr]">
         <article className="sport-card p-5 sm:p-6">
@@ -337,10 +333,6 @@ export function ReportPage({
           <p className="mt-3 text-sm leading-6 text-slate-600">
             这份报告的价值不止在解释数据，还要把弱项直接转成下一次训练任务。
           </p>
-          <button className="mt-5 green-button" onClick={() => onNavigate("/training")} type="button">
-            打开训练计划
-            <Dumbbell size={17} aria-hidden="true" />
-          </button>
         </article>
         <div className="grid gap-4 md:grid-cols-2">
           {definition.insights.map((insight) => {

@@ -9,15 +9,12 @@ import type {
   PrerecordedSlot,
 } from "../types/prerecordedImport";
 import { resolveLibraryRefFromAnalysisJob } from "../app/navigationContext";
-import { demoAnalysisReport } from "../data/demoData";
 import type { ModularRunManifest } from "../types/report";
 import type {
   AnalysisJobSummary,
   AnalysisPipelineResult,
   AnalysisReport,
   AnalysisDeleteResult,
-  AnalysisStage,
-  AnalysisStageId,
   AnalysisUploadMetadata,
   AutomaticCalibrationResponse,
   BallTrajectoryArtifact,
@@ -99,7 +96,6 @@ import {
 } from "../types/rallyContext";
 
 const API_BASE_URL = import.meta.env.VITE_ANALYSIS_API_URL ?? "/__analysis_api";
-const STORAGE_KEY = "pre-pickleball-analysis-jobs";
 const RECENT_JOB_KEY = "pre-pickleball-recent-analysis-job";
 export const RECENT_ANALYSIS_JOB_EVENT = "pre-pickleball-recent-analysis-job-change";
 
@@ -210,15 +206,6 @@ export function getAnalysisApiErrorDetail(error: unknown): Record<string, unknow
     : undefined;
 }
 
-interface StoredJob {
-  report: AnalysisReport;
-  summary: AnalysisJobSummary;
-}
-
-interface DemoFallbackOptions {
-  useDemoFallback?: boolean;
-}
-
 export function normalizeAnalysisJobSummary(job: AnalysisJobSummary): AnalysisJobSummary {
   const ref = resolveLibraryRefFromAnalysisJob(job);
   const valid = ref !== null || job.sourceAssetRef === null;
@@ -241,127 +228,6 @@ function isAnalysisJobSummary(value: AnalysisPipelineResult | AnalysisJobSummary
     && "metadata" in value
     && "stages" in value,
   );
-}
-
-const stageLabels: Record<AnalysisStageId, string> = {
-  upload: "视频上传",
-  queue: "任务排队",
-  calibration: "场地标定",
-  "video-read": "读取视频",
-  "frame-sampling": "抽帧采样",
-  detection: "目标检测",
-  pose: "人体姿态",
-  tracking: "轨迹跟踪",
-  projection: "脚点投影",
-  metrics: "运动指标",
-  visualization: "可视化输出",
-  report: "报告生成",
-};
-
-const orderedStages: AnalysisStageId[] = [
-  "upload",
-  "queue",
-  "calibration",
-  "video-read",
-  "frame-sampling",
-  "detection",
-  "pose",
-  "tracking",
-  "projection",
-  "metrics",
-  "visualization",
-  "report",
-];
-
-function buildStages(activeStage: AnalysisStageId, failed = false): AnalysisStage[] {
-  const activeIndex = orderedStages.indexOf(activeStage);
-
-  return orderedStages.map((stage, index) => {
-    let status: AnalysisStage["status"] = "pending";
-
-    if (index < activeIndex) {
-      status = "done";
-    }
-
-    if (index === activeIndex) {
-      status = failed ? "failed" : "active";
-    }
-
-    if (!failed && activeStage === "report" && index === activeIndex) {
-      status = "done";
-    }
-
-    return {
-      id: stage,
-      label: stageLabels[stage] ?? stage,
-      status,
-      detail: getStageDetail(stage),
-    };
-  });
-}
-
-function getStageDetail(stage: AnalysisStageId) {
-  const details: Record<AnalysisStageId, string> = {
-    upload: "保存视频和基础比赛信息",
-    queue: "等待视觉分析任务执行",
-    calibration: "读取或跳过四角手工标定",
-    "video-read": "读取上传视频元数据和帧流",
-    "frame-sampling": "按时间轴抽取关键帧",
-    detection: "预留 YOLO11 检测球员和场地元素",
-    pose: "预留 RTMPose26 识别人体关键点",
-    tracking: "关联球员移动轨迹",
-    projection: "映射画面坐标到匹克球场",
-    metrics: "计算移动距离、速度、厨房区停留和热力图",
-    visualization: "生成可供前端展示的结果引用",
-    report: "生成报告 JSON 并交给前端展示",
-  };
-
-  return details[stage] ?? "等待后端返回该阶段详情";
-}
-
-function getStoredJobs(): Record<string, StoredJob> {
-  try {
-    return JSON.parse(window.localStorage.getItem(STORAGE_KEY) ?? "{}") as Record<string, StoredJob>;
-  } catch {
-    return {};
-  }
-}
-
-function getStoredJobSummaries(): AnalysisJobSummary[] {
-  return Object.values(getStoredJobs())
-    .map((job) => normalizeAnalysisJobSummary(job.summary))
-    .filter((summary): summary is AnalysisJobSummary => Boolean(summary?.id && summary.analysisMode === "demo"))
-    .sort((a, b) => Date.parse(b.updatedAt || b.createdAt) - Date.parse(a.updatedAt || a.createdAt));
-}
-
-function getStoredDemoJob(jobId: string): StoredJob | undefined {
-  const stored = getStoredJobs()[jobId];
-  return stored?.summary.analysisMode === "demo" ? stored : undefined;
-}
-
-function getStoredDemoJobs(): Record<string, StoredJob> {
-  return Object.fromEntries(
-    Object.entries(getStoredJobs()).filter(([, job]) => job.summary.analysisMode === "demo"),
-  );
-}
-
-function saveStoredJob(job: StoredJob) {
-  const jobs = getStoredJobs();
-  jobs[job.summary.id] = job;
-  window.localStorage.setItem(STORAGE_KEY, JSON.stringify(jobs));
-}
-
-function deleteStoredJobs(jobIds: string[]): AnalysisDeleteResult[] {
-  const jobs = getStoredJobs();
-  const results = jobIds.map((jobId) => {
-    if (!jobs[jobId]) {
-      return { job_id: jobId, status: "not_found", detail: "Local demo job not found" } satisfies AnalysisDeleteResult;
-    }
-    delete jobs[jobId];
-    return { job_id: jobId, status: "deleted", detail: "Deleted local demo job" } satisfies AnalysisDeleteResult;
-  });
-  window.localStorage.setItem(STORAGE_KEY, JSON.stringify(jobs));
-  return results;
 }
 
 export function getRecentAnalysisJob(): AnalysisJobSummary | null {
@@ -387,53 +253,8 @@ export function rememberAnalysisJob(job?: AnalysisJobSummary | null) {
     window.localStorage.setItem(RECENT_JOB_KEY, JSON.stringify(normalizedJob));
     window.dispatchEvent(new CustomEvent(RECENT_ANALYSIS_JOB_EVENT, { detail: normalizedJob }));
   } catch {
-    // localStorage can be unavailable in private browsing; navigation still works for the current route.
+    // 私密浏览可能禁用 localStorage；当前路由导航仍可继续。
   }
-}
-
-function buildMockJob(metadata: AnalysisUploadMetadata): StoredJob {
-  const now = new Date().toISOString();
-  const id = `job-${Date.now().toString(36)}`;
-  const reportId = `PV-${id.toUpperCase()}`;
-
-  const summary: AnalysisJobSummary = {
-    id,
-    status: "completed",
-    stage: "report",
-    progress: 100,
-    createdAt: now,
-    updatedAt: now,
-    metadata,
-    stages: buildStages("report"),
-    reportId,
-    analysisMode: "demo",
-  };
-
-  const report: AnalysisReport = {
-    ...demoAnalysisReport,
-    source: "job",
-    jobId: id,
-    reportId,
-    generatedAt: now,
-    metadata,
-    match: {
-      ...demoAnalysisReport.match,
-      title: metadata.matchTitle,
-      date: metadata.matchDate,
-      venue: metadata.venue,
-      subtitle: `${metadata.matchFormat === "doubles" ? "双打" : "单打"}训练样本 · ${metadata.level}`,
-    },
-    session: {
-      ...demoAnalysisReport.session,
-      athlete: metadata.athleteLabel,
-      venue: metadata.venue,
-      date: metadata.matchDate,
-      level: metadata.level,
-      reportId,
-    },
-  };
-
-  return { summary: normalizeAnalysisJobSummary(summary), report };
 }
 
 function toApiUrl(path: string): string {
@@ -444,7 +265,7 @@ export function resolveAnalysisApiUrl(path: string): string {
   return toApiUrl(path);
 }
 
-/** Native media and JSON use the same authenticated local server in dev and preview. */
+/** 原生媒体和 JSON 在开发及预览环境中共用经过认证的本机服务。 */
 function toBrowserResourceUrl(path: string): string {
   return toApiUrl(path);
 }
@@ -608,7 +429,6 @@ interface AnalysisJobRequest {
   metadata: AnalysisUploadMetadata;
   priority?: number;
   requestNewVersion?: boolean;
-  useDemoFallback?: boolean;
   videoId?: string;
   recordingSessionId?: string;
   cameraSlot?: "cam_1" | "cam_2";
@@ -731,63 +551,34 @@ export async function acceptAutomaticCalibration(
 }
 
 export async function createAnalysisJob(request: AnalysisJobRequest): Promise<AnalysisJobSummary> {
-  try {
-    const job = normalizeAnalysisJobSummary(await requestJson<AnalysisJobSummary>("/api/analysis/jobs", {
-      body: JSON.stringify({
-        metadata: request.metadata,
-        videoId: request.videoId,
-        calibrationId: request.calibrationId,
-        frameStride: request.frameStride ?? 2,
-        sourceFps: request.metadata.sourceFps,
-        priority: request.priority ?? 0,
-        requestNewVersion: request.requestNewVersion ?? false,
-        recording_session_id: request.recordingSessionId,
-        camera_slot: request.cameraSlot,
-        enableModelInference: request.enableModelInference,
-        enablePoseInference: request.enablePoseInference,
-        useRallyContext: request.useRallyContext,
-        rosterConfirmation: request.rosterConfirmation,
-      }),
-      method: "POST",
-    }));
-    rememberAnalysisJob(job);
-    return job;
-  } catch (error) {
-    if (request.videoId || request.recordingSessionId || request.metadata.recording_session_id || request.metadata.capture_take_id || request.useDemoFallback !== true) {
-      throw error;
-    }
-
-    const metadata = request.metadata;
-    const job = buildMockJob(metadata);
-    saveStoredJob(job);
-    rememberAnalysisJob(job.summary);
-    return job.summary;
-  }
+  const job = normalizeAnalysisJobSummary(await requestJson<AnalysisJobSummary>("/api/analysis/jobs", {
+    body: JSON.stringify({
+      metadata: request.metadata,
+      videoId: request.videoId,
+      calibrationId: request.calibrationId,
+      frameStride: request.frameStride ?? 2,
+      sourceFps: request.metadata.sourceFps,
+      priority: request.priority ?? 0,
+      requestNewVersion: request.requestNewVersion ?? false,
+      recording_session_id: request.recordingSessionId,
+      camera_slot: request.cameraSlot,
+      enableModelInference: request.enableModelInference,
+      enablePoseInference: request.enablePoseInference,
+      useRallyContext: request.useRallyContext,
+      rosterConfirmation: request.rosterConfirmation,
+    }),
+    method: "POST",
+  }));
+  rememberAnalysisJob(job);
+  return job;
 }
 
-export async function listAnalysisJobs(options: DemoFallbackOptions = {}): Promise<AnalysisJobSummary[]> {
-  try {
-    const payload = await requestJson<unknown>("/api/analysis/jobs");
-    const jobs = validateAnalysisPayload<AnalysisJobSummary[]>(analysisJobListSchema, payload, "analysis job list")
-      .map(normalizeAnalysisJobSummary);
-    if (jobs.length) {
-      rememberAnalysisJob(jobs[0]);
-      return jobs;
-    }
-    const storedJobs = options.useDemoFallback ? getStoredJobSummaries() : [];
-    if (storedJobs.length) {
-      rememberAnalysisJob(storedJobs[0]);
-    }
-    return storedJobs;
-  } catch (error) {
-    if (error instanceof AnalysisPayloadValidationError) throw error;
-    const storedJobs = options.useDemoFallback ? getStoredJobSummaries() : [];
-    if (storedJobs.length) {
-      rememberAnalysisJob(storedJobs[0]);
-      return storedJobs;
-    }
-    throw error;
-  }
+export async function listAnalysisJobs(): Promise<AnalysisJobSummary[]> {
+  const payload = await requestJson<unknown>("/api/analysis/jobs");
+  const jobs = validateAnalysisPayload<AnalysisJobSummary[]>(analysisJobListSchema, payload, "analysis job list")
+    .map(normalizeAnalysisJobSummary);
+  if (jobs.length) rememberAnalysisJob(jobs[0]);
+  return jobs;
 }
 
 // ── 双摄（multiview）协同分析 ──
@@ -951,43 +742,15 @@ export function getMultiviewDebugVideoUrl(jobId: string): string {
   return toBrowserResourceUrl(`/api/analysis/jobs/${jobId}/multiview/debug-video`);
 }
 
-export async function deleteAnalysisJob(jobId: string, options: DemoFallbackOptions = {}): Promise<AnalysisDeleteResult> {
-  try {
-    const result = await requestJson<AnalysisDeleteResult>(`/api/analysis/jobs/${jobId}`, {
-      method: "DELETE",
-    });
-    if (result.status === "deleted") {
-      deleteStoredJobs([jobId]);
-    }
-    return result;
-  } catch (error) {
-    const stored = options.useDemoFallback ? getStoredDemoJob(jobId) : undefined;
-    if (stored) {
-      return deleteStoredJobs([jobId])[0];
-    }
-    throw error;
-  }
+export async function deleteAnalysisJob(jobId: string): Promise<AnalysisDeleteResult> {
+  return requestJson<AnalysisDeleteResult>(`/api/analysis/jobs/${jobId}`, { method: "DELETE" });
 }
 
-export async function deleteAnalysisJobs(jobIds: string[], options: DemoFallbackOptions = {}): Promise<AnalysisDeleteResult[]> {
-  try {
-    const results = await requestJson<AnalysisDeleteResult[]>("/api/analysis/jobs/delete", {
-      body: JSON.stringify({ job_ids: jobIds }),
-      method: "POST",
-    });
-    const deletedJobIds = results.filter((result) => result.status === "deleted").map((result) => result.job_id);
-    if (deletedJobIds.length) {
-      deleteStoredJobs(deletedJobIds);
-    }
-    return results;
-  } catch (error) {
-    const storedJobs = options.useDemoFallback ? getStoredDemoJobs() : {};
-    const hasAnyStored = jobIds.some((jobId) => storedJobs[jobId]);
-    if (hasAnyStored) {
-      return deleteStoredJobs(jobIds);
-    }
-    throw error;
-  }
+export async function deleteAnalysisJobs(jobIds: string[]): Promise<AnalysisDeleteResult[]> {
+  return requestJson<AnalysisDeleteResult[]>("/api/analysis/jobs/delete", {
+    body: JSON.stringify({ job_ids: jobIds }),
+    method: "POST",
+  });
 }
 
 export async function cancelAnalysisJob(jobId: string): Promise<AnalysisJobSummary> {
@@ -1004,11 +767,6 @@ export async function getAnalysisJob(jobId: string): Promise<AnalysisJobSummary 
     rememberAnalysisJob(job);
     return job;
   } catch (error) {
-    const stored = getStoredDemoJob(jobId);
-    if (stored) {
-      rememberAnalysisJob(stored.summary);
-      return stored.summary;
-    }
     if (isAnalysisApiError(error) && error.status === 404) {
       return null;
     }
@@ -1043,10 +801,6 @@ export async function getAnalysisReport(jobId: string): Promise<AnalysisReport |
   try {
     return await requestJson<AnalysisReport>(`/api/analysis/jobs/${jobId}/report`);
   } catch (error) {
-    const stored = getStoredDemoJob(jobId);
-    if (stored?.report) {
-      return stored.report;
-    }
     if (isAnalysisApiError(error) && error.status === 404) {
       return null;
     }
@@ -1065,10 +819,6 @@ export async function getAnalysisResult(jobId: string): Promise<AnalysisPipeline
     return isAnalysisJobSummary(result) ? normalizeAnalysisJobSummary(result) : result;
   } catch (error) {
     if (error instanceof AnalysisPayloadValidationError) throw error;
-    const stored = getStoredDemoJob(jobId);
-    if (stored) {
-      return stored.summary;
-    }
     if (isAnalysisApiError(error) && error.status === 404) {
       return null;
     }
@@ -1600,31 +1350,8 @@ export async function deleteSyncRecording(sessionId: string): Promise<{ session_
   });
 }
 
-export async function deleteRecordingAnalysis(sessionId: string, options: DemoFallbackOptions = {}): Promise<AnalysisDeleteResult[]> {
-  // 删除该双摄录制派生的所有分析任务及其本地产物；录制本身保留。
-  try {
-    const results = await requestJson<AnalysisDeleteResult[]>(`/api/sync-recordings/${sessionId}/analysis`, {
-      method: "DELETE",
-    });
-    const deletedJobIds = results.filter((result) => result.status === "deleted").map((result) => result.job_id);
-    if (deletedJobIds.length) {
-      deleteStoredJobs(deletedJobIds);
-    }
-    return results;
-  } catch (error) {
-    if (options.useDemoFallback) {
-      const storedJobs = getStoredDemoJobs();
-      const recordingDerived = Object.values(storedJobs)
-        .map((stored) => stored.summary)
-        .filter(
-          (job) => job.recordingSessionId === sessionId || job.metadata?.recording_session_id === sessionId,
-        );
-      if (recordingDerived.length) {
-        return deleteStoredJobs(recordingDerived.map((job) => job.id));
-      }
-    }
-    throw error;
-  }
+export async function deleteRecordingAnalysis(sessionId: string): Promise<AnalysisDeleteResult[]> {
+  return requestJson<AnalysisDeleteResult[]>(`/api/sync-recordings/${sessionId}/analysis`, { method: "DELETE" });
 }
 
 export async function mergeSyncRecording(sessionId: string): Promise<SyncRecordingSession> {
@@ -2170,4 +1897,4 @@ export async function getCaptureTakeRuntimeStatus(
   };
 }
 
-export { demoAnalysisReport };
+export { demoAnalysisReport } from "../data/demoData";

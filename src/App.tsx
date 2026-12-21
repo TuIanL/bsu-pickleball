@@ -18,9 +18,8 @@ function App() {
     const nextRoute = parseLocation(url.pathname, url.search);
     let resolvedPath = url.pathname;
     const resolvedSearch = url.search;
-    // D10：/workspace canonical redirect 到 /library（replaceState），地址栏收敛为 /library
-    if (nextRoute.name === "library" && (url.pathname === "/workspace")) {
-      resolvedPath = "/library";
+    if (nextRoute.name === "library" && url.pathname !== nextRoute.path) {
+      resolvedPath = nextRoute.path;
     }
     const resolvedHref = `${resolvedPath}${resolvedSearch}${url.hash}`;
     if (options.replace || resolvedPath !== url.pathname) {
@@ -31,6 +30,11 @@ function App() {
     setRoute(nextRoute);
     window.scrollTo({ top: 0, behavior: "smooth" });
   }, []);
+
+  useEffect(() => {
+    if (route.name !== "library" || window.location.pathname === route.path) return;
+    window.history.replaceState({}, "", `${route.path}${window.location.search}${window.location.hash}`);
+  }, [route.name, route.path]);
 
   // 监听浏览器前进/后退事件
   useEffect(() => {

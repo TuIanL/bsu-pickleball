@@ -1,13 +1,7 @@
-"""任务编排引擎 —— 管理分析任务的生命周期（排队、调度、状态追踪、取消和重试）。
+"""任务编排引擎，负责分析任务排队、调度、状态追踪、取消和重试。
 
-"任务（job）"就是一次分析请求。本模块负责：
-- 用 JobStore 把任务存起来（内存 + 磁盘 JSON），支持增删改查；
-- 把任务在执行中经历的"阶段（stage）"进度汇总；
-- 用 AnalysisWorkerRuntime 在后台线程里真正跑分析流水线；
-- 处理取消、超时、失败重试等。
-
-注意：这里不直接做"视频分析"，那是 analysis_pipeline 的事；
-这里只管"任务怎么排、怎么跑、跑到哪了"。
+JobStore 管理任务持久化和查询，AnalysisWorkerRuntime 在后台运行分析流水线。
+本模块不直接执行视频分析；具体算法由 analysis_pipeline 处理。
 """
 
 from __future__ import annotations
@@ -451,8 +445,8 @@ def analysis_signature(
         "rtmposeCheckpoint": settings.rtmpose_checkpoint_path,
         "rtmposeDevice": settings.rtmpose_device,
         "poseSchema": settings.pose_keypoint_schema,
-        # 分析模式由是否提供标定/视频决定
-        "analysisMode": "real" if payload.calibrationId else "limited" if payload.videoId else "demo",
+        # 真实任务按是否有场地标定区分完整分析与有限分析。
+        "analysisMode": "real" if payload.calibrationId else "limited",
         # The flow is a task-level reproducibility input.  Explicit legacy jobs
         # must never deduplicate with the default new-flow job.
         "rallyContextMode": "new" if rally_context_enabled_for(payload) else "legacy",
@@ -593,6 +587,16 @@ class JobStore:
         previous: AnalysisJobRecord | None = None,
         location_parent: AnalysisJobRecord | None = None,
     ) -> AnalysisJobSummary:
+        declared_source = any((
+            payload.videoId,
+            payload.recording_session_id,
+            payload.capture_take_id,
+            payload.metadata.videoId,
+            payload.metadata.recording_session_id,
+            payload.metadata.capture_take_id,
+        ))
+        if source is None and registration is None and not declared_source:
+            raise ValueError("分析任务必须关联真实视频或已验证的录制来源")
         now = utc_now()
         input_sig, config_sig = analysis_signature(
             payload, roster_hash=roster_hash, context_input_hash=context_input_hash
@@ -609,7 +613,7 @@ class JobStore:
         if source is not None and location is None:
             location = self.storage.trusted_location(job_id, source, registration)
         report_id = report_id or f"PV-{job_id.upper()}"
-        mode = "real" if payload.calibrationId else "limited" if payload.videoId else "demo"
+        mode = "real" if payload.calibrationId else "limited"
         settings = get_settings()
         progress_mode = resolve_progress_mode(
             payload.analysisKind,
