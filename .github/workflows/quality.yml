@@ -107,14 +107,9 @@ jobs:
         with:
           node-version: 22.14.0
       - run: npm install --global @fission-ai/openspec@1.2.0
+      # PB-035：主规格与活跃变更一起做 strict 校验（openspec 版本固定为 1.2.0；
+      # 2.x 新增“需求文字过长”等检查，升级 CLI 时需先单独清理规格）。
       - name: OpenSpec validation
-        run: |
-          checked=0
-          for change_dir in openspec/changes/*/; do
-            [ -f "${change_dir}tasks.md" ] || continue
-            openspec validate "$(basename "${change_dir%/}")" --strict
-            checked=$((checked + 1))
-          done
-          if [ "$checked" -eq 0 ]; then
-            echo "No active OpenSpec changes; validation explicitly skipped."
-          fi
+        env:
+          OPENSPEC_TELEMETRY: '0'
+        run: openspec validate --all --strict --no-interactive
