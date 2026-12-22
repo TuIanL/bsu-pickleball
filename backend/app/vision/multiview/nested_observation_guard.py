@@ -73,3 +73,95 @@ def ambiguous_nested_observations(observations):
                 rejected.add(id(obs))
                 break
     return rejected
+
+
+def nested_body(a, b):
+    """Same head and horizontal extent, with one cropped body."""
+    if not a or not b or len(a) != 4 or len(b) != 4:
+        return False
+    x, y, r, d = a
+    u, v, s, t = b
+    w, h = r - x, d - y
+    W, H = s - u, t - v
+    if min(w, h, W, H) <= 0:
+        return False
+    overlap = max(0, min(r, s) - max(x, u))
+    intersection = overlap * max(0, min(d, t) - max(y, v))
+    return (
+        intersection >= 0.95 * min(w * h, W * H)
+        and abs(y - v) <= 0.06 * min(h, H)
+        and (
+            (overlap >= 0.83 * max(w, W) and abs(x + r - u - s) <= 0.24 * max(w, W))
+            or (
+                overlap >= 0.6 * max(w, W)
+                and abs(d - t) <= 0.04 * min(h, H)
+                and min(abs(x - u), abs(r - s)) <= 0.06 * max(w, W)
+            )
+        )
+    )
+
+
+def smaller_body(a, b):
+    """The crop of two nested boxes. Near-equal boxes keep the longer-lived track.
+
+    A crop that loses the legs puts the foot several feet too far away, so the
+    fuller box is the body unless the other camera says otherwise.
+    """
+    x, y = ((o.bbox[2] - o.bbox[0]) * (o.bbox[3] - o.bbox[1]) for o in (a, b))
+    if max(x, y) >= 1.1 * min(x, y):
+        return a if x < y else b
+    return max((a, b), key=lambda o: (o.track_id is None, o.track_id or 0))
+
+
+def duplicate_ids(observations):
+    """One body, one observation. The other camera decides only when it clearly can."""
+    from math import dist, inf
+
+    def support(o):
+        return min(
+            (
+                dist((o.canonical_x_ft, o.canonical_y_ft), (p.canonical_x_ft, p.canonical_y_ft))
+                for p in observations
+                if p.view_id != o.view_id and p.detection_origin == "base"
+            ),
+            default=inf,
+        )
+
+    def loser(a, b):
+        near, far = sorted((a, b), key=support)
+        if support(near) <= 4.0 and support(far) - support(near) >= 2.0:
+            return far
+        if (a.tracking_status == "candidate") != (b.tracking_status == "candidate"):
+            return a if a.tracking_status == "candidate" else b
+        return smaller_body(a, b)
+
+    rejected = set()
+    for i, a in enumerate(observations):
+        for b in observations[i + 1 :]:
+            if (
+                a.view_id == b.view_id
+                and a.source_frame_index == b.source_frame_index
+                and a.detection_origin == b.detection_origin == "base"
+                and nested_body(a.bbox, b.bbox)
+            ):
+                rejected.add(id(loser(a, b)))
+    return rejected
+
+
+def same_fragment(a, b):
+    """A narrow crop of a continuing track, sharing head, feet and one edge."""
+    if nested_body(a, b):
+        return True
+    if not a or not b:
+        return False
+    x, y, r, d = a
+    u, v, s, t = b
+    w, h = r - x, d - y
+    W, H = s - u, t - v
+    return (
+        min(w, h, W, H) > 0
+        and abs(y - v) < 0.08 * min(h, H)
+        and abs(d - t) < 0.12 * max(h, H)
+        and min(abs(x - u), abs(r - s)) < 0.1 * max(w, W)
+        and min(r, s) - max(x, u) >= 0.9 * min(w, W)
+    )

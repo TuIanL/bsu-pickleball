@@ -500,6 +500,30 @@ class GlobalPlayerAssociator:
         # 只读决策可观测：每 tick 重置，供 display diagnostics 消费
         self.last_tick_decisions = []
         self.last_tick_local_slot_events = []
+        from app.vision.multiview.nested_observation_guard import duplicate_ids
+
+        combined = [*observations, *candidate_observations]
+        for obs in combined:
+            if obs.canonical_x_ft is None:
+                obs.canonical_x_ft, obs.canonical_y_ft = local_to_canonical(
+                    obs.local_x_ft, obs.local_y_ft, orientation_by_view.get(obs.view_id)
+                )
+        duplicates = duplicate_ids(combined)
+        if duplicates:
+            observations = [o for o in observations if id(o) not in duplicates]
+            candidate_observations = [o for o in candidate_observations if id(o) not in duplicates]
+            # Discard only pending candidate slots carrying a rejected raw key.
+            rejected_tracks = {
+                (o.view_id, o.track_id) for o in combined if id(o) in duplicates and o.track_id is not None
+            }
+            for cid, candidate in list(self.registry.candidates.items()):
+                if any(
+                    (v, b.get("track_id")) in rejected_tracks for v, b in candidate.local_bindings.items()
+                ):
+                    self.registry.candidates.pop(cid)
+            self.diagnostics["nested_duplicates"] = self.diagnostics.get("nested_duplicates", 0) + len(
+                duplicates
+            )
         if (self.appearance_mode == "enabled" and len(self.registry.players) == 4
                 and all(st.frozen_identity_confirmed for st in self.registry.players.values())):
             from app.vision.multiview.nested_observation_guard import (
@@ -536,18 +560,6 @@ class GlobalPlayerAssociator:
                     continue
                 if old_key[0] == obs.view_id and old_key[1] == identity_key and old_key[2] != obs.local_identity_epoch:
                     self.mapping.pop(old_key, None)
-            if obs.canonical_x_ft is None:
-                cx, cy = local_to_canonical(
-                    obs.local_x_ft, obs.local_y_ft, orientation_by_view.get(obs.view_id)
-                )
-                obs.canonical_x_ft, obs.canonical_y_ft = cx, cy
-        for obs in candidate_observations:
-            if obs.canonical_x_ft is None:
-                cx, cy = local_to_canonical(
-                    obs.local_x_ft, obs.local_y_ft, orientation_by_view.get(obs.view_id)
-                )
-                obs.canonical_x_ft, obs.canonical_y_ft = cx, cy
-
         # A merged net-side box can inherit a raw track from the player behind
         # it while its feet belong to the opponent in front. This is ambiguous
         # identity evidence, not permission to move a frozen participant through
@@ -1342,6 +1354,80 @@ class GlobalPlayerAssociator:
             )
         return entry
 
+    def _dual_candidate_support(
+        self, stable_entries, observations, updates, predictions, timestamp_s, occupied_globals_by_view
+    ):
+        # Add only reciprocal, unique candidate support for a recent occupied slot.
+        dual = {}
+        stable = [e["observation"] for _, e in stable_entries if e.get("candidate")]
+
+        def xy(o):
+            return o.canonical_x_ft, o.canonical_y_ft
+
+        for gid, state in self.registry.players.items():
+            if (
+                not stable
+                or not self.registry.side_capacity_enabled
+                or gid not in predictions
+                or not state.association_eligible
+                or state.last_seen_s is None
+                or not 0 <= timestamp_s - state.last_seen_s <= 1
+                or predictions[gid][2] > 2
+                or any(gid in ids for ids in occupied_globals_by_view.values())
+            ):
+                continue
+            center = predictions[gid][:2]
+            peers = []
+            for o in stable:
+                binding = state.view_bindings.get(o.view_id)
+                if (
+                    binding
+                    and binding.visibility == "observed"
+                    and binding.track_id != o.track_id
+                    or self._pending_recovery[self._recovery_key(o)].get("recovered_global_id")
+                    not in (None, gid)
+                    or self.registry.historical_bindings.get((o.view_id, self.observation_key(o)))
+                    not in (None, gid)
+                ):
+                    continue
+                end = self.registry._candidate_end(*xy(o))
+                gate = min(3.0, self.max_association_distance_ft, self._pair_gate_ft(o, gid, predictions))
+                if (
+                    not o.roster_admission_eligible
+                    or not 0 <= o.canonical_x_ft <= 20
+                    or end != state.roster_end
+                    or not end
+                    or o.confidence < 0.5
+                    or not self._identity_allowed(o, gid)
+                    or _dist(xy(o), center) > gate
+                    or sum(p.roster_end == end for k, p in self.registry.players.items() if k != gid) >= 2
+                    or any(
+                        k != gid
+                        and _dist(xy(o), pos[:2]) < _dist(xy(o), center) + self.candidate_recovery_margin_ft
+                        for k, pos in predictions.items()
+                    )
+                ):
+                    continue
+                peers.append((o, gate))
+            if len(peers) != 2:
+                continue
+            (a, ga), (b, gb) = peers
+            gap = _dist(xy(a), xy(b))
+            if a.view_id == b.view_id or gap > min(ga, gb):
+                continue
+            if any(
+                o is not a
+                and o is not b
+                and o.canonical_x_ft is not None
+                and min(_dist(xy(o), xy(a)), _dist(xy(o), xy(b))) < gap + self.candidate_recovery_margin_ft
+                for o in [*observations, *(u.observation for u in updates)]
+            ):
+                continue
+            dual[id(a), gid] = xy(b)
+            dual[id(b), gid] = xy(a)
+
+        return dual
+
     def _recover_from_unmatched_evidence(
         self,
         observations: list[JointObservation],
@@ -1367,7 +1453,7 @@ class GlobalPlayerAssociator:
             if int(entry["hit_count"]) < min_ticks:
                 self._record_decision(obs, "pending", reason="unmatched_recovery_stability")
 
-        # Other-camera support must be formal and non-quarantined. A fresh
+        # Formal support and reciprocal candidate support stay separate. A fresh
         # exact raw-track history can also support candidate continuation below;
         # stale-only geometry cannot identify a new candidate.
         supported_globals_by_view: dict[str, dict[str, tuple[float, float]]] = defaultdict(dict)
@@ -1405,6 +1491,15 @@ class GlobalPlayerAssociator:
             if not update.quarantined:
                 occupied_globals_by_view[update.view_id].add(update.global_id)
 
+        dual = self._dual_candidate_support(
+            stable_entries,
+            observations,
+            updates,
+            predictions,
+            timestamp_s,
+            occupied_globals_by_view,
+        )
+
         by_view: dict[str, list[tuple[tuple[str, str, int, bool], dict[str, object]]]] = defaultdict(list)
         for item in stable_entries:
             obs = item[1].get("observation")
@@ -1437,6 +1532,8 @@ class GlobalPlayerAssociator:
                         for other_view, positions in supported_globals_by_view.items()
                         if other_view != view_id and gid in positions
                     ]
+                    if not other_positions and (id(obs),gid) in dual:
+                        other_positions = [dual[id(obs),gid]]
                     history_support = False
                     if not other_positions:
                         binding = state.view_bindings.get(view_id)
@@ -1591,7 +1688,8 @@ class GlobalPlayerAssociator:
                     obs,
                     "assigned",
                     global_id=gid,
-                    reason=("candidate_lineage_continuity" if history_support else
+                    reason=("dual_candidate_recovered" if (id(obs),gid) in dual else
+                            "candidate_lineage_continuity" if history_support else
                             "candidate_recovered" if is_candidate else "unresolved_recovered"),
                 )
                 if not is_candidate:

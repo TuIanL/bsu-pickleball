@@ -284,6 +284,7 @@ class MultiViewJointRun:
         self.perception_stage_trace: dict[str, dict[str, Any]] = {}
         self._perception_trace_window_specs: dict[str, dict[str, Any]] = {}
         self.ball_processor = ball_processor
+        self._identity_frames = {}
         self._debug_ticks: list[dict[str, object]] = []
         self._processed_tick_timestamps_ms: list[float] = []
         self._recovery_evidence: list[dict[str, object]] = []
@@ -1024,6 +1025,22 @@ class MultiViewJointRun:
                     if gid is not None:
                         self.registry.mark_state_risk(gid, "conflict_no_measurement", tick=tick_number)
 
+            if self.runtime_roster and self.runtime_roster.available:
+                from app.vision.multiview.anchor_chain import compact_frame
+
+                self._identity_frames[str(take_ms)] = compact_frame(
+                    [vars(o) for o in [*all_obs, *candidate_obs]],
+                    {
+                        v: {
+                            "detections": [
+                                {"track_id": item.track_id, "bbox": list(item.bbox)}
+                                for key in ("frame_detections", "candidate_detections")
+                                for item in getattr(result, key, ()) or ()
+                            ]
+                        }
+                        for v, result in view_results.items()
+                    },
+                )
             if self.debug_trace_enabled:
                 self._debug_ticks.append(
                     self._build_debug_tick(
@@ -1167,6 +1184,7 @@ class MultiViewJointRun:
             "counters": dict(self.counter),
             "reference_frame_range": {"start": reference_frame_start, "end": reference_frame_end},
             "metric_frame_range": {"start": metric_start, "end": metric_end},
+            "identity_frames": self._identity_frames,
             "processed_tick_count": total_ticks,
             "processed_tick_timestamps_ms": list(self._processed_tick_timestamps_ms),
             "canonical_frame_id": (

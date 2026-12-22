@@ -41,8 +41,6 @@ from app.vision.pickleball_game_analysis.ball_contact_event_detector import (
 from app.vision.pickleball_game_analysis.ball_event_resolver import BallEventResolver
 from app.vision.pickleball_game_analysis.ball_flight_segmenter import BallFlightSegmenter
 from app.vision.pickleball_game_analysis.ball_shot_assembler import BallShotAssembler
-from app.vision.pickleball_game_analysis.ball_hit_player_attributor import BallHitPlayerAttributor
-from app.vision.pickleball_game_analysis.player_attribution_context import build_player_attribution_context
 from app.vision.pickleball_game_analysis.bounce_detector import BounceDetector, BounceDetectorConfig
 from app.vision.pickleball_game_analysis.reconstruction_schemas import (
     ReconstructionConfig,
@@ -770,20 +768,7 @@ class CanonicalBallStereoProcessor:
             resolver = BallEventResolver()
             candidates = resolver.prefilter(hit_candidates, bounce_events, fps=self.effective_fps)
             attributions = {}
-            runtime = self.runtimes.get(view_id)
-            session = getattr(runtime, "tracking_session", None)
-            # Only the reference view owns canonical Player_N identity. Never
-            # relabel a secondary view's local slots as canonical players.
-            if view_id == self.reference_view_id and callable(getattr(session, "build_player_trajectory_artifact", None)):
-                player_artifact = session.build_player_trajectory_artifact(
-                    job_id=self.job_id, video_id=None, fps=self.source_fps,
-                    frame_count=len(points) * self.frame_stride,
-                    processed_frame_count=len(points), frame_stride=self.frame_stride,
-                )
-                context = build_player_attribution_context(
-                    player_trajectories=player_artifact, fps=self.source_fps, frame_stride=self.frame_stride,
-                )
-                attributions = BallHitPlayerAttributor().attribute(candidates, context)
+            # Roster ownership is resolved after deduplication and final F1 publication.
             events = resolver.finalize(candidates, bounce_events, attributions=attributions)
             for event_index, event in enumerate(events):
                 event.diagnostics["view_id"] = view_id

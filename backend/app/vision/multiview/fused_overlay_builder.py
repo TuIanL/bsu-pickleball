@@ -43,6 +43,7 @@ from app.vision.multiview.fused_overlay_types import (
     FusedPlayerOverlayFrame,
     FusedPlayerOverlayPlayer,
 )
+from app.vision.multiview.nested_observation_guard import nested_body
 from app.vision.multiview.overlay_display_state import (
     DisplayContext,
     DisplayPlan,
@@ -384,11 +385,13 @@ class FusedPlayerOverlayBuilder:
                 reference_view_id=target,
             )
             players: list[FusedPlayerOverlayPlayer] = []
+            named: set[str] = set()
             for gid in sorted(snapshot.global_player_ids):
                 entity = self._decide_display_entity(
                     bundle=target_bundle, tick=tick, gid=gid, frame_index=frame_index, now_ms=now_ms
                 )
                 if entity is not None:
+                    named.add(gid)
                     canonical_position = target_bundle.fused_position_for(gid, frame_index)
                     if canonical_position is not None and entity.canonical_court_position_ft is None:
                         entity = entity.model_copy(update={
@@ -439,13 +442,30 @@ class FusedPlayerOverlayBuilder:
                                 "guided_observed" if item.get("detection_origin") == "guided_roi" else "base_observed"
                             ),
                         )
-                        for index, item in enumerate(
-                            bundle.anonymous_observations.get((target, tick.canonical_tick), [])
-                        )
+                        for index, item in enumerate(self._unconfirmed(target_bundle, tick, named))
                     ],
                 )
             )
         return frames
+
+    @staticmethod
+    def _unconfirmed(bundle, tick, named):
+        """Detections that are not the body of a player already named in this frame.
+
+        The run records everybody as unconfirmed until the anchor, while names now
+        start at the verified start. One body must not carry both labels.
+        """
+        view = bundle.reference_view_id
+        bodies = [
+            state.bbox
+            for gid, view_id, state in tick.observations
+            if view_id == view and gid in named and state.observed and state.bbox
+        ]
+        return [
+            item
+            for item in bundle.anonymous_observations.get((view, tick.canonical_tick), [])
+            if not any(nested_body(item.get("bbox"), body) for body in bodies)
+        ]
 
     def _reference_real_bboxes(self, *, tick, reference_view_id: str) -> dict[str, tuple[float, float, float, float]]:
         """收集当前 tick 的合格 reference-view 真实框，用于投影碰撞门控。"""
@@ -642,6 +662,8 @@ class FusedPlayerOverlayBuilder:
         `_decide_entity` 保持证据判定权威（evidence_type 永不伪造）；
         状态机只决定 display_state（几何形态），并驱动 bbox fallback 来源。
         """
+        if not self._identity_visible(bundle, gid, frame_index, now_ms):
+            return None
         raw = self._decide_entity(
             bundle=bundle, tick=tick, gid=gid, frame_index=frame_index, now_ms=now_ms
         )
@@ -794,6 +816,15 @@ class FusedPlayerOverlayBuilder:
             })
         return None
 
+    @staticmethod
+    def _identity_visible(bundle, gid, frame_index, now_ms):
+        final = bundle.fused_sample_for(gid, frame_index) or {}
+        return (
+            final.get("identity_status") != "unverified_pre_anchor"
+            and bundle.reference_view_id not in final.get("excluded_identity_views", [])
+            and now_ms >= bundle.identity_start_ms_by_global.get(gid, 0)
+        )
+
     def _decide_entity(
         self,
         *,
@@ -804,8 +835,7 @@ class FusedPlayerOverlayBuilder:
         now_ms: float,
     ) -> FusedPlayerOverlayPlayer | None:
         """分支决策链：返回展示实体或 None（不渲染）。"""
-        identity_start_ms = bundle.identity_start_ms_by_global.get(gid)
-        if identity_start_ms is not None and tick.canonical_timestamp_ms < identity_start_ms:
+        if not self._identity_visible(bundle, gid, frame_index, now_ms):
             return None
         player_id = bundle.player_id_for(gid)
         if not player_id.startswith("Player_"):

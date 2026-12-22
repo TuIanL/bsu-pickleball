@@ -115,6 +115,9 @@ class BallHitPlayerAttributor:
         if motion_score is not None:
             evidence["arm_motion_peak"] = motion_score
 
+        if not evidence:
+            return {}, None
+
         side_score = self._court_side(candidate, player_id, context)
         if side_score is not None:
             evidence["court_side"] = side_score

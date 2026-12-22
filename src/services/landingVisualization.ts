@@ -10,8 +10,10 @@ export interface LandingFilters {
 export const ALL_LANDING_FILTERS: LandingFilters = { player: "all", rally: "all", stage: "all", minConfidence: 0 };
 
 export function filterLandings(items: ShotLanding[], filters: LandingFilters): ShotLanding[] {
+  // 回合之间拿球、捡球的归属会保留，但不算这名球员的落点。没有回合划分的旧结果不受影响。
+  const hasRallies = items.some((item) => item.rally_id);
   return items.filter((item) =>
-    (filters.player === "all" || item.hitter_player_id === filters.player)
+    (filters.player === "all" || (item.hitter_player_id === filters.player && (!hasRallies || Boolean(item.rally_id))))
     && (filters.rally === "all" || item.rally_id === filters.rally)
     && (filters.stage === "all" || item.shot_stage === filters.stage)
     && (item.bounce_confidence ?? 0) >= filters.minConfidence,

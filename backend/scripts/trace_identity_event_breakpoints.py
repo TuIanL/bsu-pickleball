@@ -109,7 +109,7 @@ def inspect_job(job, joint=None):
 
     trajectory = fetch(FUSED, fields={"run_id", "capture_take_id"})
     diag = fetch(DIAG, fields={"run_id", "frozen_roster", "perception_funnel",
-                               "perception_stage_trace", "processed_tick_count", "metric_frame_range"})
+                               "provisional_replacement_events", "perception_stage_trace", "processed_tick_count", "metric_frame_range"})
     run = trajectory.get("run_id") or diag.get("run_id")
     if run and diag.get("run_id", run) != run:
         raise ValueError("Joint run mismatch")
@@ -154,7 +154,9 @@ def inspect_job(job, joint=None):
         if ms is not None and p in mappings:
             audit = slots.get(p, {})
             anchor_ms = audit.get("anchor_timestamp_ms")
+            start = quality.get("anchor_chain",{}).get(p,{}).get("verified_start_ms")
             record["binding_at_time"] = (
+                "verified_interval" if start is not None and ms >= start else
                 "unverified" if not audit.get("confirmed") or anchor_ms is None else
                 "pre_anchor" if ms < anchor_ms else "joint_snapshot_continuity_unproven"
             )
@@ -354,6 +356,19 @@ def inspect_job(job, joint=None):
         layers[BALL] = "present" if (job / BALL).is_file() else MISSING
         if layers[BALL] != MISSING:
             hits = {e["event_id"]: e for e in records(job / BALL, "events")}
+    report["provisional_replacement_events"] = diag.get("provisional_replacement_events", [])
+    report["anchor_breakpoints"] = {
+        p: r.get("breakpoints", []) for p, r in quality.get("anchor_chain", {}).items()
+    }
+
+    def identity_source(hit):
+        return (hit.get("diagnostics") or {}).get("identity_source") or (
+            "local_slot" if hit.get("attribution") else "unknown"
+        )
+
+    report["hit_identity_sources"] = dict(
+        Counter(identity_source(h) for h in hits.values() if h.get("event_type", "hit") == "hit")
+    )
     shot_info = {}
     if events.get("players"):
         report["event_players"] = events["players"]
@@ -386,7 +401,7 @@ def inspect_job(job, joint=None):
         g = r.get("global_player_id")
         src = f"{EVENT}#$.shots[{i}]"
         meta = pick(shot, "shot_id rally_id contact_ms ownership_source ownership_status source_event_id provenance")
-        meta.update(global_player_id=g, ball_event=pick(hit, "event_id frame_index timestamp_sec hitter_player_id ownership_status"),
+        meta.update(global_player_id=g, identity_source=identity_source(hit), ball_event=pick(hit, "event_id frame_index timestamp_sec hitter_player_id ownership_status"),
                     ball_view=(hit.get("diagnostics") or {}).get("view_id"),
                     attribution=pick(hit.get("attribution") or {}, "candidate_id method player_id status"),
                     trajectory_segments=(shot.get("trajectory") or {}).get("segment_ids"))
@@ -402,7 +417,7 @@ def inspect_job(job, joint=None):
             if not trusted(p):
                 reasons.append("slot_fallback" if r.get("mapping_method") == "slot_fallback" else "unverified_hitter")
             a = slots.get(p, {})
-            if a.get("confirmed") and ms < a.get("anchor_timestamp_ms", 0):
+            if a.get("confirmed") and ms < quality.get("anchor_chain",{}).get(p,{}).get("verified_start_ms",a.get("anchor_timestamp_ms", 0)):
                 reasons.append("before_anchor")
             if p in conflicts:
                 reasons.append("derived_audit_conflict")
@@ -413,7 +428,8 @@ def inspect_job(job, joint=None):
             if hit and hit.get("hitter_player_id") != p:
                 reasons.append("hit_owner_disagreement")
             if g and FUSED in layers and layers[FUSED] != MISSING:
-                row = index.get((round(ms), g))
+                sample_ms = ((hit.get("diagnostics") or {}).get("contact_evidence") or {}).get("sample_ms", ms)
+                row = index.get((round(sample_ms), g))
                 if row:
                     meta["sample"] = dict(source=row[0], take_ms=row[1], **row[2])
                     if not row[2]["metric_eligible"]:

@@ -1005,6 +1005,10 @@ def refusion_frozen_snapshot(
     secondary = secondary_view_id or (other_views[0] if other_views else "cam_2")
     config = fusion_config or FusionConfig()
     recovered_by_key, suppressed = merge_recovery_evidence(snapshot, recovered)
+    original_views = {
+        (sample.global_player_id, sample.reference_frame_index): sample.view_observations
+        for sample in f0_samples or []
+    }
     filter_ = GlobalTrackFilter()
     samples: list[Any] = []
     for tick in snapshot.ticks:
@@ -1091,10 +1095,19 @@ def refusion_frozen_snapshot(
             if measurement.metric_eligible and measurement.x_ft is not None and measurement.y_ft is not None:
                 smoothed = filter_.update(gid, measurement.x_ft, measurement.y_ft, tick.canonical_timestamp_ms / 1000.0)
                 measurement = dc_replace(measurement, x_ft=smoothed[0], y_ft=smoothed[1])
+            original = original_views.get((gid, tick.reference_frame_index), {})
+            for view, detail in measurement.view_observations.items():
+                if any(item.view_id == view for item in selected_recovered):
+                    continue
+                source = original.get(view, {})
+                for key in ("source_track_id", "tracklet_lineage_id", "local_identity_epoch"):
+                    if key in source:
+                        detail[key] = source[key]
             origin = "offline_refinement" if selected_recovered else "base"
             for item in selected_recovered:
                 for detail in measurement.view_observations.values():
                     if detail.get("view_id") == item.view_id:
+                        detail["bbox"] = list(item.bbox)
                         detail["observation_origin"] = "offline_refinement"
                         detail["residual_ft"] = item.residual_ft
                         detail["donor_view"] = item.donor_view

@@ -156,6 +156,10 @@ def repair_persisted_multiview_overlay(
     if final_source != "refined_f1" or not trajectory_path.exists():
         trajectory_path = run_dir / "fused_player_trajectory.f0.v2.json"
     trajectory = _read_json(trajectory_path)
+    # The run folder keeps the trajectory from before identity verification.
+    published = _read_json(storage.fused_trajectory_json_path(job.id))
+    if published and "anchor_chain" in published:
+        trajectory = published
     if trajectory is None:
         return None
 
@@ -206,11 +210,12 @@ def repair_persisted_multiview_overlay(
         reference_view_id=job.referenceViewId,
         roster_map=roster_map,
         identity_start_ms_by_global={
-            str(item['global_player_id']): float(item['frozen_identity_confirmed_from_ms'])
+            str(item['global_player_id']): float(start)
             for item in roster.get('players', [])
             if isinstance(item, Mapping) and item.get('global_player_id')
             and item.get('mapping_confirmed') is True
-            and item.get('frozen_identity_confirmed_from_ms') is not None
+            and (start := item.get('verified_identity_start_ms') if item.get('verified_identity_start_ms') is not None
+                 else item.get('frozen_identity_confirmed_from_ms')) is not None
         },
         view_geometry=geometry,
         fused_trajectory=trajectory,

@@ -80,6 +80,24 @@ class PlayerLockManager:
         frame_height: int | None = None,
         appearance_by_track: dict[int, PlayerAppearanceDescriptor] | None = None,
     ) -> PlayerLockUpdate:
+        from app.vision.multiview.nested_observation_guard import nested_body, smaller_body
+
+        # Two boxes of one body may both be live. Only one may accumulate bootstrap
+        # hits or compete for a vacant slot, and a slot never loses its own track.
+        held = self.get_active_track_ids()
+        shadows = set()
+        for index, a in enumerate(positions):
+            for b in positions[index + 1 :]:
+                if a.bbox != b.bbox and nested_body(a.bbox, b.bbox):
+                    if (a.track_id in held) != (b.track_id in held):
+                        loser = b if a.track_id in held else a
+                    else:
+                        loser = smaller_body(a, b)
+                    shadows.add(loser.track_id)
+        if shadows:
+            positions = [pos for pos in positions if pos.track_id not in shadows]
+            for track_id in shadows:
+                self._bootstrap_tracklets.pop(track_id, None)
         # 记录画面尺寸（用于 bootstrap 中心优先排序；缺失时退化为按置信度排序）
         self._frame_width = frame_width
         self._frame_height = frame_height

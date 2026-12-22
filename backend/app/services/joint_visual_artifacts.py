@@ -350,6 +350,7 @@ def build_joint_roster_artifact(
                 ),
                 "mapping_confirmed": mapping_confirmed,
                 "frozen_player_id": frozen_player_id if mapping_confirmed else None,
+                "verified_identity_start_ms": entry.get("verified_identity_start_ms") if mapping_confirmed else None,
                 "frozen_identity_confirmed_from_ms": (
                     entry.get("frozen_identity_confirmed_from_ms") if mapping_confirmed else None
                 ),

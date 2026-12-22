@@ -535,7 +535,7 @@ class MultiViewResultComposer:
             )
         return PerformanceMetrics(
             distances=total_distances(metric_tracks),
-            speeds=speed_summaries(metric_tracks),
+            speeds=speed_summaries(metric_tracks, max_speed_window_sec=0.5),
             kitchen_dwell=kitchen_dwell(metric_tracks),
             doubles_spacing=spacing_result,
             heatmap=generate_heatmap(metric_tracks),
@@ -806,6 +806,7 @@ class MultiViewResultComposer:
         metric_tracks: list[ProjectedTrackPoint] | None = None,
         identity_start_ms_by_global: dict[str, float] | None = None,
         frozen_roster_job: bool = False,
+        identity_samples: list[dict[str, object]] | None = None,
     ) -> None:
         """joint 模式产出前端视觉层产物（2026-08-13 修复：此前 artifacts 全空）。
 
@@ -889,7 +890,12 @@ class MultiViewResultComposer:
                     continue
                 if getattr(sample, "identity_status", None) not in {"confirmed_observed", "confirmed_recovered", "interpolated"}:
                     continue
-                anchor_ms = float(audit_entry.get("anchor_timestamp_ms") or 0.0)
+                anchor_ms = max(
+                    (identity_start_ms_by_global or {}).get(
+                        global_id, float(audit_entry.get("anchor_timestamp_ms") or 0.0)
+                    ),
+                    joint_output.trajectory.get("evaluation_window", {}).get("start_ms", 0),
+                )
                 if float(getattr(sample, "take_timestamp_ms", 0.0) or 0.0) < anchor_ms:
                     continue
                 observed_samples_by_player[player_id] = observed_samples_by_player.get(player_id, 0) + 1
@@ -957,7 +963,8 @@ class MultiViewResultComposer:
             setattr(artifacts, key, value)
         self._augment_visualization_identity_quality(
             job_id=job.id,
-            samples=list(fused_artifact.get("samples") or []),
+            # 个人图层只收已核验样本；充分性要连同被排除的样本一起算。
+            samples=identity_samples if identity_samples is not None else list(fused_artifact.get("samples") or []),
             roster_map=roster_map or {},
         )
 
@@ -1370,11 +1377,13 @@ class MultiViewResultComposer:
                 f"/api/analysis/jobs/{job.id}/artifacts/four-player-identification-quality"
             )
             artifacts.four_player_identification_quality_status = quality.status
-            artifacts.four_player_identification_quality_detail = (
+            start_s = quality.evaluation_window.get("start_ms", 0) / 1000
+            detail = (
                 "四人识别质量通过"
                 if quality.verdict == "pass"
-                else f"四人识别质量未通过：{', '.join(quality.failure_reasons)}"
+                else (quality.detail or f"四人识别质量未通过：{', '.join(quality.failure_reasons)}")
             )
+            artifacts.four_player_identification_quality_detail = f"从 {start_s:g} 秒起算，{detail}"
         except Exception as exc:  # noqa: BLE001 - diagnostics must not abort the core result
             artifacts.four_player_identification_quality_status = "failed"
             artifacts.four_player_identification_quality_detail = f"四人识别质量产物生成失败：{exc}"
@@ -1460,6 +1469,31 @@ class MultiViewResultComposer:
         match_context = build_match_context(
             job.metadata.matchFormat if hasattr(job.metadata, "matchFormat") else None
         )
+        from app.services.canonical_shot_rally_events import evaluation_window
+        from app.vision.multiview.anchor_chain import bindings, personal_samples, verify
+        from app.vision.multiview.joint_artifact import load_fused_trajectory
+        from app.vision.multiview.roster_hits import attribute
+
+        trajectory = joint_output.trajectory
+        diagnostics = joint_output.diagnostics
+        final_rows = trajectory.get("samples") or []
+        ticks = diagnostics.get("processed_tick_timestamps_ms") or [
+            s["take_timestamp_ms"] for s in final_rows
+        ]
+        window = evaluation_window(job, self.storage, min(ticks, default=0), max(ticks, default=0))
+        trajectory.update(evaluation_window=window, processed_tick_timestamps_ms=ticks)
+        audit = (diagnostics.get("frozen_roster") or {}).get("anchor_binding_audit") or {}
+        entries = audit.get("entries", []) if getattr(job, "rosterSnapshotHash", None) else []
+        chain = {}
+        if getattr(job, "rosterSnapshotHash", None):
+            chain = verify(final_rows, entries, diagnostics.get("identity_frames") or {})
+            trajectory["anchor_chain"] = chain
+            personal_samples(final_rows, window["start_ms"])
+            if final_rows:
+                joint_output.normalized = load_fused_trajectory(trajectory)
+        ball = getattr(ball_analysis, "v3_trajectory", None)
+        if isinstance(ball, dict):
+            attribute(ball, final_rows, entries)
         synthetic: dict[str, object] = {
             "schema_version": joint_output.trajectory.get("schema_version", "fused_player_trajectory.v2"),
             "samples": [
@@ -1509,14 +1543,16 @@ class MultiViewResultComposer:
         }
         trusted_synthetic = synthetic
         if frozen_roster_job:
-            # A future anchor does not prove the identity of earlier samples.
+            roster_map = {gid: item["canonical_player_id"] for gid, item in bindings(entries).items()}
+            for record in chain.values():
+                identity_start_ms_by_global[record["global_player_id"]] = record["verified_start_ms"]
+            for item in roster_entries:
+                if item.get("global_player_id") in identity_start_ms_by_global:
+                    item["verified_identity_start_ms"] = identity_start_ms_by_global[item["global_player_id"]]
             trusted_synthetic = dict(synthetic)
             trusted_synthetic["samples"] = [
-                sample for sample in synthetic["samples"]
-                if isinstance(sample, dict)
-                and str(sample.get("global_player_id") or "") in roster_map
-                and float(sample.get("take_timestamp_ms") or 0.0)
-                >= identity_start_ms_by_global.get(str(sample.get("global_player_id") or ""), float("inf"))
+                sample for sample in final_rows
+                if sample.get("personal_metric_eligible") and sample["global_player_id"] in roster_map
             ]
         metric_tracks = standard_court_metric_points(
             self.fused_to_projected_tracks(trusted_synthetic, eligible_only=True, roster_map=roster_map)
@@ -1532,13 +1568,18 @@ class MultiViewResultComposer:
             job=job,
             joint_output=joint_output,
             reference_view_id=reference_view_id,
-            fused_artifact=synthetic,
+            fused_artifact=trusted_synthetic,
             artifacts=artifacts,
             roster_map=roster_map,
             roster_entries=roster_entries,
             metric_tracks=metric_tracks,
             identity_start_ms_by_global=identity_start_ms_by_global,
             frozen_roster_job=frozen_roster_job,
+            identity_samples=(
+                [sample for sample in final_rows if sample["take_timestamp_ms"] >= window["start_ms"]]
+                if frozen_roster_job
+                else None
+            ),
         )
         ball_status, ball_detail = self._publish_joint_ball_artifacts(
             job=job,
