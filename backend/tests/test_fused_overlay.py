@@ -170,6 +170,51 @@ def test_real_detection_replaces_small_guided_box_before_pose_cropping():
     assert frames[1].players[0].display_reason is None
 
 
+def test_named_player_is_not_also_drawn_as_unconfirmed():
+    from dataclasses import replace
+
+    body, other, stranger = (100.0, 200.0, 150.0, 300.0), (300.0, 200.0, 350.0, 300.0), (500.0, 200.0, 540.0, 300.0)
+    crop = (101.0, 200.0, 149.0, 270.0)
+
+    def tick(number, ms):
+        state = _make_state(bbox=body, mapped_take_timestamp_ms=ms)
+        return _make_tick(
+            canonical_tick=number,
+            reference_frame_index=number,
+            canonical_timestamp_ms=ms,
+            observations=(
+                ("global_player_1", "cam_1", state),
+                ("global_player_1", "cam_2", replace(state, observed=False, bbox=None)),
+                ("global_player_2", "cam_1", replace(state, bbox=other)),
+            ),
+        )
+
+    items = [
+        {"observation_id": name, "bbox": list(box)}
+        for name, box in (("p1", body), ("p1-crop", crop), ("p2", other), ("stranger", stranger))
+    ]
+    bundle = replace(
+        _make_bundle(
+            f0_snapshot=F0RefinementSnapshot(
+                ticks=(tick(1, 900.0), tick(2, 1100.0)),
+                global_player_ids=("global_player_1", "global_player_2"),
+            ),
+            roster_map={"global_player_1": "Player_1", "global_player_2": "Player_2"},
+        ),
+        identity_start_ms_by_global={"global_player_1": 1000.0, "global_player_2": 5000.0},
+        anonymous_observations={("cam_1", 1): items, ("cam_1", 2): items, ("cam_2", 2): items[:1]},
+    )
+
+    before, after = FusedPlayerOverlayBuilder().build(bundle=bundle)
+    assert before.players == []
+    assert [item.observation_id for item in before.anonymous_observations] == ["p1", "p1-crop", "p2", "stranger"]
+    assert [player.player_id for player in after.players] == ["Player_1"]
+    assert [item.observation_id for item in after.anonymous_observations] == ["p2", "stranger"]
+    # Without its own detection in this view, the name does not claim the unassigned one.
+    other_view = FusedPlayerOverlayBuilder().build(bundle=bundle, target_view_id="cam_2")[1]
+    assert [item.observation_id for item in other_view.anonymous_observations] == ["p1"]
+
+
 class TestContractSchema:
     def test_valid_payload(self) -> None:
         payload = build_fused_player_overlay_payload(
