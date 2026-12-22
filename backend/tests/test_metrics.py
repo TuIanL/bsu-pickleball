@@ -32,6 +32,19 @@ def test_distance_and_speed_metrics():
     assert speeds[0].max_speed_ft_per_s == pytest.approx(5)
 
 
+def test_top_speed_can_ignore_single_frame_jumps():
+    # Walking at 5 ft/s, with one frame placed 4 ft away by the other camera.
+    points = [point("p1", i, i / 30, 5 + (4 if i == 45 else 0), i / 6) for i in range(91)]
+
+    assert speed_summaries(points)[0].max_speed_ft_per_s > 100
+    sustained = speed_summaries(points, max_speed_window_sec=0.5)[0]
+    assert 5 <= sustained.max_speed_ft_per_s < 10
+    assert sustained.segments == speed_summaries(points)[0].segments
+    # Shorter than the window: use the whole track. A single point has no speed.
+    assert speed_summaries(points[:4], max_speed_window_sec=0.5)[0].max_speed_ft_per_s == pytest.approx(5)
+    assert speed_summaries(points[:1], max_speed_window_sec=0.5)[0].max_speed_ft_per_s == 0
+
+
 def test_kitchen_dwell_heatmap_and_doubles_spacing():
     points = [
         point("a", 0, 0, 5, 14),

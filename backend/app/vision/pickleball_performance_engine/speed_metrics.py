@@ -16,10 +16,38 @@ from app.schemas.tracking import ProjectedTrackPoint
 from app.vision.pickleball_performance_engine.trajectory_metrics import group_tracks
 
 
-def speed_summaries(points: list[ProjectedTrackPoint]) -> list[SpeedSummary]:
+def _sustained_maximum(points: list[ProjectedTrackPoint], window: float) -> float:
+    """至少 window 秒内净位移速度的最大值；整段不足 window 秒时用全段。"""
+    best = 0.0
+    end = 0
+    for index, start in enumerate(points):
+        end = max(end, index)
+        while (
+            end < len(points) - 1
+            and points[end].timestamp_seconds - start.timestamp_seconds < window - 1e-6
+        ):
+            end += 1
+        elapsed = points[end].timestamp_seconds - start.timestamp_seconds
+        if elapsed <= 0 or (elapsed < window - 1e-6 and index > 0):
+            break
+        distance = hypot(
+            points[end].court_point.x - start.court_point.x,
+            points[end].court_point.y - start.court_point.y,
+        )
+        best = max(best, distance / elapsed)
+    return best
+
+
+def speed_summaries(
+    points: list[ProjectedTrackPoint],
+    *,
+    max_speed_window_sec: float = 0.0,
+) -> list[SpeedSummary]:
     """计算每名球员的移动速度汇总。
 
     速度 = 相邻两帧的球场位移 / 两帧的时间间隔（单位：英尺/秒）。
+    max_speed_window_sec 大于 0 时，最大速度改取至少这么长时间内的净位移速度。双摄轨迹
+    在两台相机之间切换时会跳几英尺，相邻帧速度的最大值只反映跳变，不是跑动。
     返回每个 track_id 一条 SpeedSummary（含平均速度和最大速度）。
     """
     summaries: list[SpeedSummary] = []
@@ -52,7 +80,11 @@ def speed_summaries(points: list[ProjectedTrackPoint]) -> list[SpeedSummary]:
         # 该球员所有片段速度的平均值（无片段时记为 0.0）。
         average = sum(segment.speed_ft_per_s for segment in segments) / len(segments) if segments else 0.0
         # 该球员所有片段速度的最大值（无片段时 default=0.0）。
-        maximum = max((segment.speed_ft_per_s for segment in segments), default=0.0)
+        maximum = (
+            _sustained_maximum(track_points, max_speed_window_sec)
+            if max_speed_window_sec > 0
+            else max((segment.speed_ft_per_s for segment in segments), default=0.0)
+        )
         summaries.append(
             SpeedSummary(
                 track_id=track_id,

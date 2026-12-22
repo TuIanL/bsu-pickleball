@@ -248,28 +248,28 @@
     "Player_1": {
       "distance_ft": 216.86,
       "mean_ft_s": 4.78,
-      "max_ft_s": 46.65,
+      "max_ft_s": 8.39,
       "points": 1318,
       "kitchen_s": 0.0
     },
     "Player_4": {
       "distance_ft": 222.75,
       "mean_ft_s": 4.92,
-      "max_ft_s": 38.59,
+      "max_ft_s": 15.72,
       "points": 1341,
       "kitchen_s": 4.33
     },
     "Player_2": {
       "distance_ft": 162.7,
       "mean_ft_s": 4.57,
-      "max_ft_s": 54.81,
+      "max_ft_s": 6.8,
       "points": 973,
       "kitchen_s": 0.0
     },
     "Player_3": {
       "distance_ft": 196.42,
       "mean_ft_s": 4.81,
-      "max_ft_s": 31.13,
+      "max_ft_s": 14.64,
       "points": 1181,
       "kitchen_s": 0.0
     }
@@ -278,28 +278,28 @@
     "Player_2": {
       "distance_ft": 258.78,
       "mean_ft_s": 5.67,
-      "max_ft_s": 109.37,
+      "max_ft_s": 7.62,
       "points": 1254,
       "kitchen_s": 0.0
     },
     "Player_1": {
       "distance_ft": 282.64,
       "mean_ft_s": 5.14,
-      "max_ft_s": 54.91,
+      "max_ft_s": 14.85,
       "points": 1600,
       "kitchen_s": 0.0
     },
     "Player_4": {
       "distance_ft": 271.4,
       "mean_ft_s": 4.54,
-      "max_ft_s": 38.59,
+      "max_ft_s": 15.72,
       "points": 1773,
       "kitchen_s": 4.33
     },
     "Player_3": {
       "distance_ft": 283.11,
       "mean_ft_s": 5.09,
-      "max_ft_s": 43.19,
+      "max_ft_s": 14.64,
       "points": 1584,
       "kitchen_s": 0.0
     }

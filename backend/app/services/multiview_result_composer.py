@@ -535,7 +535,7 @@ class MultiViewResultComposer:
             )
         return PerformanceMetrics(
             distances=total_distances(metric_tracks),
-            speeds=speed_summaries(metric_tracks),
+            speeds=speed_summaries(metric_tracks, max_speed_window_sec=0.5),
             kitchen_dwell=kitchen_dwell(metric_tracks),
             doubles_spacing=spacing_result,
             heatmap=generate_heatmap(metric_tracks),

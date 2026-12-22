@@ -19,6 +19,15 @@ describe("landing visualization adapter", () => {
     expect(filterLandings(rows, { ...ALL_LANDING_FILTERS, player: "Player_1", rally: "r1", stage: "third", minConfidence: .8 }).map((item) => item.shot_id)).toEqual(["s1"]);
   });
 
+  it("leaves balls handled between rallies out of a player's landings", () => {
+    const between = landing("s4", { hitter_player_id: "Player_1", rally_id: null });
+    const player = { ...ALL_LANDING_FILTERS, player: "Player_1" };
+    expect(filterLandings([...rows, between], player).map((item) => item.shot_id)).toEqual(["s1"]);
+    expect(filterLandings([...rows, between], ALL_LANDING_FILTERS)).toHaveLength(4);
+    // Older results without rallies keep every landing.
+    expect(filterLandings([between], player).map((item) => item.shot_id)).toEqual(["s4"]);
+  });
+
   it("uses only zoned landings as the zone denominator", () => {
     const stats = zone12Stats(rows);
     expect(stats.denominator).toBe(2);
