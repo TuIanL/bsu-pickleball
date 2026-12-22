@@ -29,6 +29,7 @@ def main() -> int:
     build = sub.add_parser("build")
     build.add_argument("--job-id", required=True)
     build.add_argument("--trajectory", type=Path, required=True)
+    build.add_argument("--runtime-diagnostics", type=Path)
     build.add_argument("--roster", type=Path, required=True)
     build.add_argument("--display-diagnostics", type=Path)
     build.add_argument("--algorithm-version", default="legacy-joint-tracking-v2")
@@ -40,9 +41,13 @@ def main() -> int:
     args = parser.parse_args()
 
     if args.command == "build":
+        # The trajectory freezes the same evaluation window used by the composer.
+        trajectory = _load(args.trajectory)
+        diagnostics = args.runtime_diagnostics or args.trajectory.with_name("fused_diagnostics.json")
         artifact = build_quality_from_joint_artifacts(
             job_id=args.job_id,
-            trajectory=_load(args.trajectory),
+            trajectory=trajectory,
+            runtime_diagnostics=_load(diagnostics) if diagnostics.is_file() else None,
             roster=_load(args.roster),
             display_diagnostics=_load(args.display_diagnostics) if args.display_diagnostics else None,
             algorithm_version=args.algorithm_version,

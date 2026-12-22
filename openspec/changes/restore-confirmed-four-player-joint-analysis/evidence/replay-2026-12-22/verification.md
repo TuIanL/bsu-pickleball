@@ -1,0 +1,68 @@
+# PB-015 第 1 轮验证记录
+
+干净基线为 1838041，最终工作树未提交。两次均在 backend 下使用主目录 Python 3.11 环境。
+
+```sh
+$P -m pytest -q -rfE -p no:cacheprovider --continue-on-collection-errors --ignore=tests/test_hybrid_ball_regression_fixture.py --ignore=tests/test_sync_recording.py
+```
+
+|阶段|通过|失败|收集错误|跳过|警告|
+|---|---:|---:|---:|---:|---:|
+|基线|2276|41|3|5|22|
+|最终|2313|41|3|5|22|
+
+按状态及 pytest 节点名排序逐项比较，新增和消失均为 0。环境缺少 jsonschema 和 build，未安装依赖。既有测试只追加用例，未修改原断言。前端没有消费新状态，未改动，未执行条件性前端检查。
+
+- 两个 change 的 openspec validate --strict、异常策略检查、git diff --check 通过。
+- 全量 ruff 有 3 项原有问题，accept_fast_recovery.py 第 25 行 F401，accept_overlay_stability.py 第 148 行与 migrate_candidate_reviews.py 第 189 行 F841。改动的应用与脚本单独检查通过。
+- P3 另做局部候选恢复检查，取已存 trace 第 26 至 29 tick，按第 26 tick 的预测初始化 G3 和 G4，最近观测设为 0.833 秒，第 29 tick（0.967 秒）由 t15 和 t11 接回 G4。这是局部模拟，未改写重放轨迹，完整运行仍待验证。
+- P2 在 39.567 至 39.600 秒发生位置跳变，速度峰值 109.37 ft/s，建议与原片对照。击球清单见 [重放报告](replay.md)，归属与统计来自旧产物离线重算，未发布新报告。
+
+## 两轮共有的失败和收集错误
+
+```text
+ERROR tests/test_research_evidence_contract.py
+ERROR tests/test_target_subject_contract.py
+ERROR tests/test_target_subject_provider.py
+FAILED tests/test_research_evidence_cli.py::test_build_creates_the_package
+FAILED tests/test_research_evidence_cli.py::test_build_does_not_import_database_models_or_lifespan
+FAILED tests/test_research_evidence_cli.py::test_built_manifest_passes_verify
+FAILED tests/test_research_evidence_cli.py::test_existing_manifest_is_not_overwritten
+FAILED tests/test_research_evidence_cli.py::test_identical_content_at_two_paths_collapses_to_one_asset
+FAILED tests/test_research_evidence_cli.py::test_locations_file_holds_the_local_path
+FAILED tests/test_research_evidence_cli.py::test_manifest_never_leaks_absolute_paths
+FAILED tests/test_research_evidence_cli.py::test_non_media_assets_are_not_held_to_media_admission
+FAILED tests/test_research_evidence_cli.py::test_unreadable_asset_with_explicit_id_is_recorded_as_missing
+FAILED tests/test_research_evidence_cli.py::test_verify_cli_exit_codes
+FAILED tests/test_research_evidence_cli.py::test_verify_fails_when_locations_are_missing
+FAILED tests/test_research_evidence_cli_docs.py::test_documented_flow_runs_end_to_end
+FAILED tests/test_research_evidence_cli_docs.py::test_retry_into_a_new_directory_succeeds
+FAILED tests/test_research_evidence_partial.py::test_historical_failure_is_preserved_as_a_run_ref
+FAILED tests/test_research_evidence_partial.py::test_historical_job_without_result_blocks_completeness
+FAILED tests/test_research_evidence_partial.py::test_historical_pass_is_recorded_without_a_failure_limitation
+FAILED tests/test_research_evidence_partial.py::test_job_without_tracks_gets_no_invented_range
+FAILED tests/test_research_evidence_partial.py::test_missing_optional_source_does_not_block
+FAILED tests/test_research_evidence_partial.py::test_missing_windows_artifact_blocks_completeness_and_links_the_task
+FAILED tests/test_research_evidence_partial.py::test_quality_report_for_another_job_is_not_applied
+FAILED tests/test_research_evidence_share.py::test_build_records_tooling_version_and_config_digest
+FAILED tests/test_research_evidence_share.py::test_dangling_reference_is_reported
+FAILED tests/test_research_evidence_share.py::test_dedup_keeps_each_usage_semantics
+FAILED tests/test_research_evidence_share.py::test_deep_verify_covers_every_usage_location
+FAILED tests/test_research_evidence_share.py::test_deep_verify_detects_changed_content
+FAILED tests/test_research_evidence_share.py::test_deep_verify_passes_on_an_untouched_package
+FAILED tests/test_research_evidence_share.py::test_deep_verify_separates_missing_files_from_changed_files
+FAILED tests/test_research_evidence_share.py::test_duplicate_locator_across_assets_is_rejected
+FAILED tests/test_research_evidence_share.py::test_each_usage_gets_its_own_check_records
+FAILED tests/test_research_evidence_share.py::test_fake_video_optional_is_not_marked_verified
+FAILED tests/test_research_evidence_share.py::test_local_package_requires_the_local_mapping
+FAILED tests/test_research_evidence_share.py::test_missing_ffprobe_is_reported_as_unavailable
+FAILED tests/test_research_evidence_share.py::test_missing_optional_asset_keeps_the_package_complete
+FAILED tests/test_research_evidence_share.py::test_missing_required_asset_contradicts_a_complete_claim
+FAILED tests/test_research_evidence_share.py::test_publish_excludes_the_local_mapping
+FAILED tests/test_research_evidence_share.py::test_publish_refuses_to_overwrite
+FAILED tests/test_research_evidence_share.py::test_readonly_violation_prevents_verified
+FAILED tests/test_research_evidence_share.py::test_shareable_deep_is_not_reported_as_passed
+FAILED tests/test_research_evidence_share.py::test_shareable_package_verifies_without_a_local_mapping
+FAILED tests/test_research_evidence_share.py::test_verify_requires_a_tooling_record
+FAILED tests/test_target_subject_distribution.py::test_sdist_roundtrip_wheel_contains_usable_provider_contracts
+```

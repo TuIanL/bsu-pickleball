@@ -47,8 +47,9 @@ def validate(root: Path, baseline_path: Path) -> dict[str, Any]:
     roster = _read(root / "roster.json")
     visualization = _read(root / "position_visualizations" / "structured" / "data.json")
 
-    frame_2s = _nearest_frame(overlay, 2.0)
-    frame_4s = _nearest_frame(overlay, 4.0)
+    offset = quality.evaluation_window.get("start_ms", 0) / 1000
+    frame_2s = _nearest_frame(overlay, offset + 2.0)
+    frame_4s = _nearest_frame(overlay, offset + 4.0)
     p2_2s = next((p for p in (frame_2s or {}).get("players", []) if p.get("player_id") == "Player_2"), None)
     p2_4s = next((p for p in (frame_4s or {}).get("players", []) if p.get("player_id") == "Player_2"), None)
     detector_backed = bool(
@@ -63,6 +64,7 @@ def validate(root: Path, baseline_path: Path) -> dict[str, Any]:
     )
     p2_viz = dict((visualization.get("identity_quality") or {}).get("players", {}).get("Player_2") or {})
     checks = {
+        "published_start_matches": quality.evaluation_window == published_quality.evaluation_window,
         "quality_absolute_gates": quality.verdict == "pass",
         "baseline_non_regression": comparison.verdict == "pass",
         "p2_detector_backed_at_2s": detector_backed,
@@ -80,6 +82,9 @@ def validate(root: Path, baseline_path: Path) -> dict[str, Any]:
         "schema_version": "four-player-identification-acceptance.v1",
         "job_id": quality.job_id,
         "baseline_job_id": baseline.job_id,
+        "evaluation_window": quality.evaluation_window,
+        "comparison_reasons": comparison.reasons,
+        "overlay_probe_seconds": [offset + 2, offset + 4],
         "verdict": "pass" if all(checks.values()) else "fail",
         "checks": checks,
         "quality_failure_reasons": quality.failure_reasons,

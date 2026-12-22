@@ -642,6 +642,8 @@ class FusedPlayerOverlayBuilder:
         `_decide_entity` 保持证据判定权威（evidence_type 永不伪造）；
         状态机只决定 display_state（几何形态），并驱动 bbox fallback 来源。
         """
+        if not self._identity_visible(bundle, gid, frame_index, now_ms):
+            return None
         raw = self._decide_entity(
             bundle=bundle, tick=tick, gid=gid, frame_index=frame_index, now_ms=now_ms
         )
@@ -794,6 +796,16 @@ class FusedPlayerOverlayBuilder:
             })
         return None
 
+    @staticmethod
+    def _identity_visible(bundle, gid, frame_index, now_ms):
+        final = bundle.fused_sample_for(gid, frame_index) or {}
+        return (
+            final.get("identity_status") != "unverified_pre_anchor"
+            and final.get("identity_verified") is not False
+            and bundle.reference_view_id not in final.get("excluded_identity_views", [])
+            and now_ms >= bundle.identity_start_ms_by_global.get(gid, 0)
+        )
+
     def _decide_entity(
         self,
         *,
@@ -804,8 +816,7 @@ class FusedPlayerOverlayBuilder:
         now_ms: float,
     ) -> FusedPlayerOverlayPlayer | None:
         """分支决策链：返回展示实体或 None（不渲染）。"""
-        identity_start_ms = bundle.identity_start_ms_by_global.get(gid)
-        if identity_start_ms is not None and tick.canonical_timestamp_ms < identity_start_ms:
+        if not self._identity_visible(bundle, gid, frame_index, now_ms):
             return None
         player_id = bundle.player_id_for(gid)
         if not player_id.startswith("Player_"):

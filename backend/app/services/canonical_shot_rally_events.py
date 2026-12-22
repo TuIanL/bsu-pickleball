@@ -158,6 +158,8 @@ def _load_kitchen_trajectory(
     for method_name in methods:
         payload = _read_storage_artifact(storage, method_name, job.id, cache)
         if _has_trajectory_samples(payload):
+            if "anchor_chain" in payload:
+                return {**payload, "samples":[s for s in payload["samples"] if s.get("personal_metric_eligible")]}
             return payload
     return None
 
@@ -184,7 +186,7 @@ def _load_landing_trajectory(
         {**sample, "player_id": mapping[str(sample.get("global_player_id"))]}
         for sample in payload.get("samples", [])
         if isinstance(sample, dict) and str(sample.get("global_player_id")) in mapping
-        and sample.get("metric_eligible") is True
+        and sample.get("personal_metric_eligible",sample.get("metric_eligible")) is True
         and sample.get("identity_status", "confirmed_observed") in {"confirmed_observed", "confirmed_recovered", "interpolated"}
     ]}
 
@@ -375,7 +377,7 @@ def _load_bound_formal_boundaries(
     job: AnalysisJobSummary, storage: StorageService
 ) -> tuple[list[dict[str, Any]], list[str]] | None:
     """Read only the artifact identified by this job's run and plan hash."""
-    if not job.segmentationRunId or not job.windowPlanHash:
+    if not getattr(job,"segmentationRunId",None) or not job.windowPlanHash:
         return None
     owner_id = job.parentJobId or job.id
     path = storage.formal_segmentation_artifact_path(
@@ -390,6 +392,37 @@ def _load_bound_formal_boundaries(
     if payload.get("run_id") != job.segmentationRunId:
         return None
     return _formal_boundaries_from_plan(plan.get("windows", [])), ["已使用任务绑定的正式回合窗口计划"]
+
+
+def job_boundaries(job, storage):
+    formal = _load_bound_formal_boundaries(job, storage)
+    if formal is not None:
+        return formal[0], formal[1], "formal_segmentation_plan"
+    manual, warnings = _load_rally_boundaries(getattr(job.metadata, "capture_take_id", None))
+    return manual, warnings, "manual_timeline"
+
+
+def evaluation_window(job, storage, start_ms, end_ms):
+    boundaries, warnings, source = job_boundaries(job, storage)
+    first = min(
+        (b["start_ms"] for b in boundaries if b["end_ms"] > start_ms and b["start_ms"] <= end_ms),
+        default=None,
+    )
+    fallback = (
+        "no_overlapping_rally"
+        if boundaries
+        else (
+            "empty_bound_plan" if source == "formal_segmentation_plan" else "no_bound_plan_or_paired_timeline"
+        )
+    )
+    return {
+        "start_ms": max(start_ms, first) if first is not None else start_ms,
+        "window_start_ms": start_ms,
+        "end_ms": end_ms,
+        "source": source if first is not None else "analysis_window",
+        "fallback_reason": None if first is not None else fallback,
+        "warnings": warnings,
+    }
 
 
 def _rally_for_timestamp(timestamp_ms: int | None, boundaries: list[dict[str, Any]]) -> dict[str, Any] | None:
@@ -539,7 +572,8 @@ def _build_shot(
         team_id=team_id,
         ownership_status=ownership_status,
         ownership_confidence=ownership_confidence,
-        ownership_source="ball_hit_player_attributor" if ownership_status != "not_applicable" else None,
+        ownership_source=((source_event or {}).get("diagnostics") or {}).get("identity_source")
+        or ("ball_hit_player_attributor" if ownership_status != "not_applicable" else None),
         stage=None,
         quality=quality,
         trajectory=trajectory,
@@ -550,7 +584,8 @@ def _build_shot(
         provenance={
             "event_authority": "reconstructed_ball_trajectory.v2",
             "shot_assembly": "BallShotAssembler",
-            "ownership_authority": "BallHitPlayerAttributor",
+            "ownership_authority": ((source_event or {}).get("diagnostics") or {}).get("identity_source","BallHitPlayerAttributor"),
+            "ownership_reason": ((source_event or {}).get("diagnostics") or {}).get("ownership_reason"),
         },
         diagnostics=diagnostic,
     )
@@ -644,6 +679,7 @@ def build_shot_rally_events(
     reconstructed_payload: dict[str, Any] | None,
     serve_payload: dict[str, Any] | None = None,
     capture_take_id: str | None = None,
+    resolved_boundaries: tuple | None = None,
     formal_window_plan: Any | None = None,
     rally_contexts: list[Any] | None = None,
     rally_context_mode: str = "legacy",
@@ -673,7 +709,11 @@ def build_shot_rally_events(
         )
 
     players = _canonical_players(reconstructed_payload)
-    if formal_window_plan is not None:
+    if resolved_boundaries is not None:
+        boundaries, warnings = resolved_boundaries[0], list(resolved_boundaries[1])
+        if resolved_boundaries[2] == "formal_segmentation_plan":
+            boundaries = _formal_boundaries_from_plan(boundaries)
+    elif formal_window_plan is not None:
         boundaries = _formal_boundaries_from_plan(formal_window_plan)
         warnings = ["已使用任务绑定的正式回合窗口计划"]
     else:
@@ -808,7 +848,7 @@ def build_shot_rally_events(
             "shot_authority": "reconstructed_ball_trajectory.v2",
             "rally_authority": (
                 "formal_segmentation_plan"
-                if formal_window_plan is not None
+                if formal_window_plan is not None or (resolved_boundaries and resolved_boundaries[2] == "formal_segmentation_plan")
                 else "manual_timeline" if boundaries else "unavailable"
             ),
             "time_conversion": "timestamp_sec_to_ms_once_at_composition_boundary",
@@ -968,11 +1008,18 @@ def build_metric_snapshot(
         )
     )
 
-    player_ids = sorted({shot.hitter_player_id for shot in shots if shot.hitter_player_id})
+    first_rally = min((r.start_ms for r in events.rallies), default=0)
+    individual = [
+        s
+        for s in shots
+        if s.ownership_status == "confirmed"
+        and (s.contact_ms if s.contact_ms is not None else s.start_ms) >= first_rally
+    ]
+    player_ids = sorted({shot.hitter_player_id for shot in individual if shot.hitter_player_id})
     for player_id in player_ids:
         player_shots = [
             shot
-            for shot in shots
+            for shot in individual
             if shot.hitter_player_id == player_id and shot.ownership_status == "confirmed"
         ]
         ids = [shot.shot_id for shot in player_shots]
@@ -1342,12 +1389,12 @@ def generate_and_persist_canonical_events(
         kitchen_enabled = False
         kitchen_card_enabled = False
     try:
-        formal_boundaries = _load_bound_formal_boundaries(job, storage)
+        formal_boundaries = job_boundaries(job, storage)
         rally_context_mode = getattr(job, "rallyContextMode", "legacy")
         rally_contexts, roster, _context_set_hash = (
             _job_rally_contexts(job) if rally_context_mode == "new" else ([], None, None)
         )
-        trajectory_identity_map: dict[str, str] = {}
+        frozen_joint = bool(getattr(job, "rosterSnapshotHash", None) and job.analysisKind == "multiview")
         # 身份审计必须先于 canonical team 归属生成。若 anchor → formal
         # Player 失败，不能先输出 team_A/team_B 再把失败写成旁路诊断。
         # 同时它必须先于 trajectory identity map：只有审计确认过的槽位才允许
@@ -1363,12 +1410,24 @@ def generate_and_persist_canonical_events(
                     storage, "roster_manifest_json_path", job.id
                 ),
             )
-            if rally_context_mode == "new"
+            if rally_context_mode == "new" and not frozen_joint
             else None
         )
-        trajectory_identity_map = _frozen_trajectory_identity_map(
-            storage, job.id, roster, binding_audit
-        )
+        if frozen_joint:
+            from app.schemas.rally_context import BootstrapBindingAuditPayload
+            from app.vision.multiview.anchor_chain import bindings
+
+            joint = _read_storage_artifact(storage, "bootstrap_binding_audit_json_path", job.id)
+            if joint and joint.get("roster_hash") == job.rosterSnapshotHash:
+                binding_audit = BootstrapBindingAuditPayload.model_validate(joint)
+            audited = bindings(
+                [entry.model_dump() for entry in binding_audit.entries] if binding_audit else []
+            )
+            trajectory_identity_map = {g: entry["canonical_player_id"] for g, entry in audited.items()}
+            if not audited:
+                rally_contexts = []
+        else:
+            trajectory_identity_map = _frozen_trajectory_identity_map(storage, job.id, roster, binding_audit)
         if binding_audit is not None and binding_audit.status != "available":
             rally_contexts = []
         events = build_shot_rally_events(
@@ -1378,7 +1437,7 @@ def generate_and_persist_canonical_events(
             reconstructed_payload=reconstructed,
             serve_payload=serve,
             capture_take_id=job.metadata.capture_take_id,
-            formal_window_plan=formal_boundaries[0] if formal_boundaries is not None else None,
+            resolved_boundaries=formal_boundaries,
             rally_contexts=rally_contexts,
             rally_context_mode=rally_context_mode,
             generated_at=generated_at,
@@ -1391,7 +1450,7 @@ def generate_and_persist_canonical_events(
                 reconstructed_payload=reconstructed,
                 player_trajectory_payload=_load_landing_trajectory(
                     job, storage,
-                    trajectory_identity_map if rally_context_mode == "new" else _frozen_trajectory_identity_map(
+                    trajectory_identity_map if frozen_joint or rally_context_mode == "new" else _frozen_trajectory_identity_map(
                         storage, job.id, {"entries": [
                             {"canonical_player_id": player.player_id} for player in events.players
                         ]},

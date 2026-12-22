@@ -73,3 +73,77 @@ def ambiguous_nested_observations(observations):
                 rejected.add(id(obs))
                 break
     return rejected
+
+
+def nested_body(a, b):
+    """Same head and horizontal extent, with one cropped body."""
+    if not a or not b or len(a) != 4 or len(b) != 4:
+        return False
+    x, y, r, d = a
+    u, v, s, t = b
+    w, h = r - x, d - y
+    W, H = s - u, t - v
+    if min(w, h, W, H) <= 0:
+        return False
+    overlap = max(0, min(r, s) - max(x, u))
+    intersection = overlap * max(0, min(d, t) - max(y, v))
+    return (
+        intersection >= 0.95 * min(w * h, W * H)
+        and abs(y - v) <= 0.06 * min(h, H)
+        and (
+            (overlap >= 0.83 * max(w, W) and abs(x + r - u - s) <= 0.24 * max(w, W))
+            or (
+                overlap >= 0.6 * max(w, W)
+                and abs(d - t) <= 0.04 * min(h, H)
+                and min(abs(x - u), abs(r - s)) <= 0.06 * max(w, W)
+            )
+        )
+    )
+
+
+def body_rank(box, confidence):
+    # Prefer the higher foot when heads and widths coincide, otherwise wider.
+    return (round(box[3] / 10), -(box[2] - box[0]), -confidence)
+
+
+def duplicate_ids(observations):
+    from math import dist
+
+    def rank(o):
+        distances = [
+            dist((o.canonical_x_ft, o.canonical_y_ft), (p.canonical_x_ft, p.canonical_y_ft))
+            for p in observations
+            if p.view_id != o.view_id and p.detection_origin == "base"
+        ]
+        return (min(distances + [4.0]), *body_rank(o.bbox, o.confidence))
+
+    rejected = set()
+    for i, a in enumerate(observations):
+        for b in observations[i + 1 :]:
+            if (
+                a.view_id == b.view_id
+                and a.source_frame_index == b.source_frame_index
+                and a.detection_origin == b.detection_origin == "base"
+                and nested_body(a.bbox, b.bbox)
+            ):
+                rejected.add(id(max((a, b), key=rank)))
+    return rejected
+
+
+def same_fragment(a, b):
+    """A narrow crop of a continuing track, sharing head, feet and one edge."""
+    if nested_body(a, b):
+        return True
+    if not a or not b:
+        return False
+    x, y, r, d = a
+    u, v, s, t = b
+    w, h = r - x, d - y
+    W, H = s - u, t - v
+    return (
+        min(w, h, W, H) > 0
+        and abs(y - v) < 0.08 * min(h, H)
+        and abs(d - t) < 0.12 * max(h, H)
+        and min(abs(x - u), abs(r - s)) < 0.1 * max(w, W)
+        and min(r, s) - max(x, u) >= 0.9 * min(w, W)
+    )

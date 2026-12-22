@@ -97,6 +97,10 @@ class FourPlayerIdentificationQuality(BaseModel):
     thresholds: IdentificationThresholds = Field(default_factory=IdentificationThresholds)
     attempted_ticks: int = Field(default=0, ge=0)
     duration_seconds: float = Field(default=0.0, ge=0.0)
+    evaluation_window: dict[str, Any] = Field(default_factory=dict)
+    full_window_reference: dict[str, Any] = Field(default_factory=dict)
+    anchor_chain: dict[str, Any] = Field(default_factory=dict)
+    unverified_counted: int = 0
     confirmed_roster_count: int = Field(default=0, ge=0, le=4)
     players: dict[str, PlayerIdentificationSummary] = Field(default_factory=dict)
     funnel: PipelineFunnelCounters = Field(default_factory=PipelineFunnelCounters)
@@ -165,6 +169,8 @@ def evaluate_quality(artifact: FourPlayerIdentificationQuality) -> FourPlayerIde
             local_reassociation_violations <= thresholds.max_local_slot_reassociation_violations
         ),
     }
+    if artifact.evaluation_window or artifact.anchor_chain:
+        hard["unverified_counted_zero"] = artifact.unverified_counted == 0
     if artifact.runtime_diagnostics_complete is False:
         hard["runtime_diagnostic_evidence_complete"] = False
     if artifact.mapping_confirmation_available:
@@ -210,7 +216,8 @@ def compare_quality(
     candidate: FourPlayerIdentificationQuality,
 ) -> QualityComparison:
     """Compare two immutable artifacts and reject silently weakened thresholds."""
-    if baseline.status != "available" or candidate.status != "available":
+    different_start = baseline.evaluation_window.get("start_ms", 0) != candidate.evaluation_window.get("start_ms", 0)
+    if different_start or baseline.status != "available" or candidate.status != "available":
         return QualityComparison(
             baseline_job_id=baseline.job_id,
             candidate_job_id=candidate.job_id,
@@ -219,7 +226,7 @@ def compare_quality(
             relative_gates_pass=False,
             threshold_compatible=False,
             verdict="unavailable",
-            reasons=["baseline_or_candidate_unavailable"],
+            reasons=["evaluation_start_mismatch" if different_start else "baseline_or_candidate_unavailable"],
         )
     baseline = evaluate_quality(baseline)
     candidate = evaluate_quality(candidate)
@@ -361,12 +368,31 @@ def build_quality_from_joint_artifacts(
         and audit_confirmed_by_player.get(player_id) is True
         and entry.get("formal_canonical_player_id") == player_id
     }
-    processed_timestamps_ms = (runtime_diagnostics or {}).get("processed_tick_timestamps_ms")
+    processed_timestamps_ms = (runtime_diagnostics or {}).get("processed_tick_timestamps_ms") or trajectory.get("processed_tick_timestamps_ms")
     has_processed_timeline = isinstance(processed_timestamps_ms, list) and bool(processed_timestamps_ms)
     if has_processed_timeline:
         ticks = sorted({float(value) / 1000.0 for value in processed_timestamps_ms})
     else:
         ticks = sorted({float(sample.get("timestamp_seconds") or 0.0) for sample in samples})
+    window = trajectory.get("evaluation_window") or {}
+    chain = trajectory.get("anchor_chain") or {}
+    unverified_counted = 0
+    reference = {}
+    start = window.get("start_ms", 0) / 1000
+    if window and len(ticks) > 1:
+        # New jobs count pauses even when the worker omitted whole ranges.
+        deltas = sorted(b - a for a, b in zip(ticks, ticks[1:]) if b > a)
+        cadence = deltas[len(deltas) // 2]
+        missing = [
+            a + n * cadence
+            for a, b in zip(ticks, ticks[1:])
+            if b - a > 1.5 * cadence
+            for n in range(1, round((b - a) / cadence))
+        ]
+        ticks = sorted(ticks + missing)
+    full_ticks = ticks
+    if window:
+        ticks = [t for t in ticks if t >= start]
     duration = max(ticks) - min(ticks) if len(ticks) > 1 else 0.0
     timestamps: dict[str, list[float]] = defaultdict(list)
     source_tracks: dict[str, dict[str, set[int]]] = defaultdict(lambda: defaultdict(set))
@@ -408,6 +434,18 @@ def build_quality_from_joint_artifacts(
             and identity_status in accepted_identity_statuses
             and mapping_confirmed
         )
+        if "anchor_chain" in trajectory:
+            verified = (
+                sample.get("identity_verified") is True
+                and player_id in chain
+                and chain[player_id].get("global_player_id", sample["global_player_id"])
+                == sample["global_player_id"]
+                and identity_status in accepted_identity_statuses
+                and timestamp * 1000 + 0.001 >= chain[player_id]["verified_start_ms"]
+            )
+            if not verified and sample.get("metric_eligible") and mapping_confirmed:
+                unverified_counted += 1
+            accepted = accepted and verified
         if accepted:
             timestamps[player_id].append(timestamp)
         else:
@@ -420,7 +458,7 @@ def build_quality_from_joint_artifacts(
             track_id = observation.get("source_track_id")
             if isinstance(track_id, int):
                 source_tracks[player_id][str(view_id)].add(track_id)
-            if accepted and observation.get("view_status") == "available" and track_id is not None:
+            if accepted and (not window or timestamp >= start) and observation.get("view_status") == "available" and track_id is not None:
                 detection_ticks[player_id].add(timestamp)
     display_diagnostics = display_diagnostics or {}
     diagnostics = list(display_diagnostics.get("rows") or [])
@@ -507,9 +545,17 @@ def build_quality_from_joint_artifacts(
     attempted = len(ticks)
     for player_id in CANONICAL_PLAYERS:
         observed = sorted(set(timestamps[player_id]))
+        if window:
+            reference[player_id] = {
+                "attempted_ticks": len(full_ticks),
+                "canonical_ticks": len(observed),
+                "canonical_coverage": len(observed) / len(full_ticks) if full_ticks else 0.0,
+                "longest_gap_seconds": _longest_gap_on_processed_timeline(full_ticks, observed),
+            }
+            observed = [t for t in observed if t >= start]
         gaps: list[float] = []
         if ticks:
-            if has_processed_timeline:
+            if has_processed_timeline or window:
                 gaps.append(_longest_gap_on_processed_timeline(ticks, observed))
             elif observed:
                 gaps.extend([observed[0] - ticks[0], ticks[-1] - observed[-1]])
@@ -603,6 +649,10 @@ def build_quality_from_joint_artifacts(
         thresholds=thresholds or IdentificationThresholds(),
         attempted_ticks=attempted,
         duration_seconds=duration,
+        evaluation_window=window,
+        full_window_reference=reference,
+        anchor_chain=chain,
+        unverified_counted=unverified_counted,
         confirmed_roster_count=(
             int(frozen_roster.get("confirmed_count") or 0)
             if "confirmed_count" in frozen_roster
@@ -625,8 +675,7 @@ def build_quality_from_joint_artifacts(
             counters={
                 key: int(value)
                 for key, value in association_counters.items()
-                if str(key).startswith("unmatched_recovery_")
-                and isinstance(value, (int, float))
+                if str(key).startswith("unmatched_recovery_") and isinstance(value, (int, float))
             },
         ),
         mapping_confirmation_available=mapping_confirmation_available,
@@ -652,7 +701,17 @@ def build_quality_from_joint_artifacts(
     )
     if (runtime_diagnostics or {}).get("runtime_diagnostics_complete") is False:
         artifact = artifact.model_copy(update={"runtime_diagnostics_complete": False})
-    return evaluate_quality(artifact)
+    result = evaluate_quality(artifact)
+    if window and duration < 5:
+        return result.model_copy(
+            update={
+                "status": "unavailable",
+                "verdict": "unavailable",
+                "detail": "有效评估区间不足 5 秒",
+                "failure_reasons": ["evaluation_window_too_short"],
+            }
+        )
+    return result
 
 
 def _canonical_end_for_y(value: Any) -> str:

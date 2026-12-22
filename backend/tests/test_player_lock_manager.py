@@ -695,3 +695,16 @@ def test_bootstrap_persistence_beats_center_distance_for_same_quadrant():
     # 稳定 track 901 优先锁定到 far_left（Player_3），短暂 track 902 不得抢占
     assert manager.slots["Player_3"].current_track_id == 901
     assert 902 not in {slot.current_track_id for slot in manager.slots.values()}
+
+
+def test_nested_detections_cannot_bootstrap_two_slots():
+    manager = PlayerLockManager(_doubles_config())
+    for frame in range(10):
+        manager.update(
+            frame,
+            positions=[
+                pos(1, frame, 5, 5, bbox=[100, 50, 160, 260]),
+                pos(2, frame, 5, 39, bbox=[103, 51, 160, 180]),
+            ],
+        )
+    assert [s.current_track_id for s in manager.slots.values() if s.state == "locked"] == [2]

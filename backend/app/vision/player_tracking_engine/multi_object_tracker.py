@@ -484,6 +484,7 @@ class DuplicateTrackSuppressor:
         self._pair_count: dict[frozenset[int], int] = {}
 
     def filter(self, tracks: list[Track]) -> list[Track]:
+        from app.vision.multiview.nested_observation_guard import body_rank, nested_body
         # 两两比较当前帧活跃 track；IoU ≥ 阈值则累加该对持续重叠帧数，否则 -1（容错缺席/短暂分离）。
         # 持续 ≥ sustain_frames 时抑制对中较新的 track（track_id 较大者为分身）；
         # 仅当新 track 置信度显著更高（> 旧 + 0.15）时才反过来保留新 track。
@@ -497,10 +498,18 @@ class DuplicateTrackSuppressor:
                 iou = _iou(a.bbox, b.bbox)
                 pair = frozenset({a.track_id, b.track_id})
                 prev = self._pair_count.get(pair, 0)
-                cur = prev + 1 if iou >= self.iou_threshold else max(0, prev - 1)
+                nested = nested_body(a.bbox, b.bbox)
+                aligned = abs(a.bbox[1] - b.bbox[1]) <= 0.1 * min(
+                    a.bbox[3] - a.bbox[1], b.bbox[3] - b.bbox[1]
+                )
+                duplicate = nested or (aligned and iou >= self.iou_threshold)
+                cur = prev + 1 if duplicate else max(0, prev - 1)
                 counts[pair] = cur
                 seen_pairs.add(pair)
                 if cur >= self.sustain_frames:
+                    if nested and iou < 0.85:
+                        suppressed.add(max((a, b), key=lambda t: body_rank(t.bbox, t.confidence)).track_id)
+                        continue
                     older, newer = (a, b) if a.track_id < b.track_id else (b, a)
                     if newer.confidence > older.confidence + 0.15:
                         suppressed.add(older.track_id)

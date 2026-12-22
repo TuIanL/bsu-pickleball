@@ -1,0 +1,999 @@
+{
+  "job": "job-c8f7d6c2f7",
+  "run": "mvr_fd6175dbc594",
+  "anchor_chain": {
+    "Player_1": {
+      "global_player_id": "global_player_1",
+      "verified_start_ms": 20600.0,
+      "fallback_reason": null,
+      "breakpoints": [
+        {
+          "timestamp_ms": 20566.667,
+          "direction": "before",
+          "reason": "ambiguous_or_discontinuous_track_change",
+          "previous": {
+            "cam_2": "91"
+          },
+          "current": {
+            "cam_1": "125",
+            "cam_2": "62"
+          }
+        },
+        {
+          "timestamp_ms": 69733.333,
+          "direction": "after",
+          "reason": "ambiguous_or_discontinuous_track_change",
+          "previous": {
+            "cam_1": "359",
+            "cam_2": "91"
+          },
+          "current": {
+            "cam_1": "378",
+            "cam_2": "238"
+          }
+        },
+        {
+          "timestamp_ms": 88666.667,
+          "direction": "after",
+          "reason": "ambiguous_or_discontinuous_track_change",
+          "previous": {
+            "cam_1": "459",
+            "cam_2": "269"
+          },
+          "current": {
+            "cam_2": "238"
+          }
+        }
+      ],
+      "excluded_views": 12,
+      "downgraded": [
+        {
+          "start_ms": 2700.0,
+          "end_ms": 4400.0,
+          "reason": "chain_break",
+          "count": 52
+        },
+        {
+          "start_ms": 4766.667,
+          "end_ms": 4766.667,
+          "reason": "chain_break",
+          "count": 1
+        },
+        {
+          "start_ms": 10166.667,
+          "end_ms": 20566.667,
+          "reason": "chain_break",
+          "count": 313
+        }
+      ],
+      "downgraded_count": 366,
+      "anchor_ms": 55500,
+      "previously_eligible": 365,
+      "excluded_after_rally": 10
+    },
+    "Player_2": {
+      "global_player_id": "global_player_2",
+      "verified_start_ms": 22733.333,
+      "fallback_reason": null,
+      "breakpoints": [
+        {
+          "timestamp_ms": 22266.667,
+          "direction": "before",
+          "reason": "ambiguous_or_discontinuous_track_change",
+          "previous": {
+            "cam_2": "94"
+          },
+          "current": {
+            "cam_1": "149"
+          }
+        },
+        {
+          "timestamp_ms": 101466.667,
+          "direction": "after",
+          "reason": "ambiguous_or_discontinuous_track_change",
+          "previous": {
+            "cam_1": "447",
+            "cam_2": "312"
+          },
+          "current": {
+            "cam_1": "508"
+          }
+        },
+        {
+          "timestamp_ms": 103200.0,
+          "direction": "after",
+          "reason": "ambiguous_or_discontinuous_track_change",
+          "previous": {
+            "cam_1": "508",
+            "cam_2": "312"
+          },
+          "current": {
+            "cam_1": "517"
+          }
+        }
+      ],
+      "excluded_views": 13,
+      "downgraded": [
+        {
+          "start_ms": 21800.0,
+          "end_ms": 21933.333,
+          "reason": "chain_break",
+          "count": 3
+        },
+        {
+          "start_ms": 22266.667,
+          "end_ms": 22266.667,
+          "reason": "chain_break",
+          "count": 1
+        }
+      ],
+      "downgraded_count": 4,
+      "anchor_ms": 57500,
+      "previously_eligible": 3,
+      "excluded_after_rally": 6
+    },
+    "Player_3": {
+      "global_player_id": "global_player_4",
+      "verified_start_ms": 3000.0,
+      "fallback_reason": null,
+      "breakpoints": [
+        {
+          "timestamp_ms": 833.333,
+          "direction": "before",
+          "reason": "ambiguous_or_discontinuous_track_change",
+          "previous": {
+            "cam_1": "15",
+            "cam_2": "16"
+          },
+          "current": {
+            "cam_2": "1"
+          }
+        }
+      ],
+      "excluded_views": 31,
+      "downgraded": [
+        {
+          "start_ms": 100.0,
+          "end_ms": 833.333,
+          "reason": "chain_break",
+          "count": 21
+        }
+      ],
+      "downgraded_count": 21,
+      "anchor_ms": 62500,
+      "previously_eligible": 20,
+      "excluded_after_rally": 0
+    },
+    "Player_4": {
+      "global_player_id": "global_player_3",
+      "verified_start_ms": 100.0,
+      "fallback_reason": null,
+      "breakpoints": [],
+      "excluded_views": 1,
+      "downgraded": [],
+      "downgraded_count": 0,
+      "anchor_ms": 55500,
+      "previously_eligible": 0,
+      "excluded_after_rally": 0
+    }
+  },
+  "window": {
+    "start_ms": 37250,
+    "end_ms": 120466.667,
+    "window_start_ms": 0.0,
+    "source": "formal_segmentation_plan",
+    "fallback_reason": null
+  },
+  "verdict": "pass",
+  "hard": {
+    "confirmed_roster": true,
+    "duplicate_binding_zero": true,
+    "cross_side_zero": true,
+    "identity_switch_zero": true,
+    "local_slot_reassociation_zero": true,
+    "unverified_counted_zero": true,
+    "canonical_identity_anchors_confirmed": true,
+    "identity_audit_single_source": true,
+    "two_confirmed_players_per_canonical_end": true
+  },
+  "reference": {
+    "Player_1": {
+      "attempted_ticks": 3615,
+      "canonical_ticks": 2982,
+      "canonical_coverage": 0.8248962655601659,
+      "longest_gap_seconds": 20.6
+    },
+    "Player_2": {
+      "attempted_ticks": 3615,
+      "canonical_ticks": 2848,
+      "canonical_coverage": 0.7878284923928077,
+      "longest_gap_seconds": 22.733333
+    },
+    "Player_3": {
+      "attempted_ticks": 3615,
+      "canonical_ticks": 3510,
+      "canonical_coverage": 0.970954356846473,
+      "longest_gap_seconds": 3.0
+    },
+    "Player_4": {
+      "attempted_ticks": 3615,
+      "canonical_ticks": 3594,
+      "canonical_coverage": 0.9941908713692946,
+      "longest_gap_seconds": 0.5
+    }
+  },
+  "official": {
+    "Player_1": {
+      "canonical_ticks": 2482,
+      "canonical_coverage": 0.9939927913496196,
+      "longest_gap_seconds": 0.5
+    },
+    "Player_2": {
+      "canonical_ticks": 2412,
+      "canonical_coverage": 0.9659591509811775,
+      "longest_gap_seconds": 1.2000000000000028
+    },
+    "Player_3": {
+      "canonical_ticks": 2482,
+      "canonical_coverage": 0.9939927913496196,
+      "longest_gap_seconds": 0.5
+    },
+    "Player_4": {
+      "canonical_ticks": 2482,
+      "canonical_coverage": 0.9939927913496196,
+      "longest_gap_seconds": 0.5
+    }
+  },
+  "before": {
+    "Player_1": {
+      "distance_ft": 216.86,
+      "mean_ft_s": 4.78,
+      "max_ft_s": 46.65,
+      "points": 1318,
+      "kitchen_s": 0.0
+    },
+    "Player_4": {
+      "distance_ft": 222.75,
+      "mean_ft_s": 4.92,
+      "max_ft_s": 38.59,
+      "points": 1341,
+      "kitchen_s": 4.33
+    },
+    "Player_2": {
+      "distance_ft": 162.7,
+      "mean_ft_s": 4.57,
+      "max_ft_s": 54.81,
+      "points": 973,
+      "kitchen_s": 0.0
+    },
+    "Player_3": {
+      "distance_ft": 196.42,
+      "mean_ft_s": 4.81,
+      "max_ft_s": 31.13,
+      "points": 1181,
+      "kitchen_s": 0.0
+    }
+  },
+  "after": {
+    "Player_2": {
+      "distance_ft": 258.78,
+      "mean_ft_s": 5.67,
+      "max_ft_s": 109.37,
+      "points": 1254,
+      "kitchen_s": 0.0
+    },
+    "Player_1": {
+      "distance_ft": 282.64,
+      "mean_ft_s": 5.14,
+      "max_ft_s": 54.91,
+      "points": 1600,
+      "kitchen_s": 0.0
+    },
+    "Player_4": {
+      "distance_ft": 271.4,
+      "mean_ft_s": 4.54,
+      "max_ft_s": 38.59,
+      "points": 1773,
+      "kitchen_s": 4.33
+    },
+    "Player_3": {
+      "distance_ft": 283.11,
+      "mean_ft_s": 5.09,
+      "max_ft_s": 43.19,
+      "points": 1584,
+      "kitchen_s": 0.0
+    }
+  },
+  "old_hits": {
+    "total": {
+      "status": {
+        "unassigned": 132,
+        "confirmed": 3
+      },
+      "reason": {
+        "not_scored": 69,
+        "local_slot": 66
+      },
+      "player": {
+        "-": 132,
+        "Player_2": 3
+      },
+      "method": {
+        "none": 69,
+        "bbox_fused": 66
+      }
+    },
+    "non_play": {
+      "status": {
+        "unassigned": 76,
+        "confirmed": 3
+      },
+      "reason": {
+        "not_scored": 35,
+        "local_slot": 44
+      },
+      "player": {
+        "-": 76,
+        "Player_2": 3
+      },
+      "method": {
+        "none": 35,
+        "bbox_fused": 44
+      }
+    },
+    "before": {
+      "status": {
+        "unassigned": 15
+      },
+      "reason": {
+        "not_scored": 8,
+        "local_slot": 7
+      },
+      "player": {
+        "-": 15
+      },
+      "method": {
+        "none": 8,
+        "bbox_fused": 7
+      }
+    },
+    "cam_2": {
+      "status": {
+        "unassigned": 69
+      },
+      "reason": {
+        "not_scored": 69
+      },
+      "player": {
+        "-": 69
+      },
+      "method": {
+        "none": 69
+      }
+    },
+    "cam_1": {
+      "status": {
+        "unassigned": 63,
+        "confirmed": 3
+      },
+      "reason": {
+        "local_slot": 66
+      },
+      "player": {
+        "-": 63,
+        "Player_2": 3
+      },
+      "method": {
+        "bbox_fused": 66
+      }
+    },
+    "rally_active": {
+      "status": {
+        "unassigned": 50
+      },
+      "reason": {
+        "not_scored": 30,
+        "local_slot": 20
+      },
+      "player": {
+        "-": 50
+      },
+      "method": {
+        "none": 30,
+        "bbox_fused": 20
+      }
+    },
+    "in_rally": {
+      "status": {
+        "unassigned": 49
+      },
+      "reason": {
+        "not_scored": 29,
+        "local_slot": 20
+      },
+      "player": {
+        "-": 49
+      },
+      "method": {
+        "none": 29,
+        "bbox_fused": 20
+      }
+    },
+    "between": {
+      "status": {
+        "unassigned": 68,
+        "confirmed": 3
+      },
+      "reason": {
+        "local_slot": 39,
+        "not_scored": 32
+      },
+      "player": {
+        "-": 68,
+        "Player_2": 3
+      },
+      "method": {
+        "bbox_fused": 39,
+        "none": 32
+      }
+    },
+    "unknown": {
+      "status": {
+        "unassigned": 6
+      },
+      "reason": {
+        "local_slot": 2,
+        "not_scored": 4
+      },
+      "player": {
+        "-": 6
+      },
+      "method": {
+        "bbox_fused": 2,
+        "none": 4
+      }
+    }
+  },
+  "new_hits": {
+    "total": {
+      "status": {
+        "confirmed": 21,
+        "unassigned": 114
+      },
+      "reason": {
+        "unique_match": 21,
+        "too_far": 112,
+        "half_conflict": 1,
+        "no_contact_evidence": 1
+      },
+      "player": {
+        "Player_3": 9,
+        "-": 114,
+        "Player_4": 4,
+        "Player_1": 5,
+        "Player_2": 3
+      },
+      "method": {
+        "roster_bbox": 23,
+        "roster_stereo": 112
+      }
+    },
+    "non_play": {
+      "status": {
+        "confirmed": 16,
+        "unassigned": 63
+      },
+      "reason": {
+        "unique_match": 16,
+        "too_far": 62,
+        "half_conflict": 1
+      },
+      "player": {
+        "Player_3": 7,
+        "-": 63,
+        "Player_4": 2,
+        "Player_1": 4,
+        "Player_2": 3
+      },
+      "method": {
+        "roster_bbox": 21,
+        "roster_stereo": 58
+      }
+    },
+    "before": {
+      "status": {
+        "confirmed": 3,
+        "unassigned": 12
+      },
+      "reason": {
+        "unique_match": 3,
+        "too_far": 12
+      },
+      "player": {
+        "Player_3": 1,
+        "-": 12,
+        "Player_4": 2
+      },
+      "method": {
+        "roster_bbox": 4,
+        "roster_stereo": 11
+      }
+    },
+    "cam_2": {
+      "status": {
+        "confirmed": 8,
+        "unassigned": 61
+      },
+      "reason": {
+        "unique_match": 8,
+        "too_far": 60,
+        "no_contact_evidence": 1
+      },
+      "player": {
+        "Player_3": 3,
+        "-": 61,
+        "Player_4": 3,
+        "Player_2": 2
+      },
+      "method": {
+        "roster_bbox": 7,
+        "roster_stereo": 62
+      }
+    },
+    "cam_1": {
+      "status": {
+        "unassigned": 53,
+        "confirmed": 13
+      },
+      "reason": {
+        "too_far": 52,
+        "unique_match": 13,
+        "half_conflict": 1
+      },
+      "player": {
+        "-": 53,
+        "Player_4": 1,
+        "Player_1": 5,
+        "Player_3": 6,
+        "Player_2": 1
+      },
+      "method": {
+        "roster_stereo": 50,
+        "roster_bbox": 16
+      }
+    },
+    "rally_active": {
+      "status": {
+        "confirmed": 3,
+        "unassigned": 47
+      },
+      "reason": {
+        "unique_match": 3,
+        "too_far": 46,
+        "no_contact_evidence": 1
+      },
+      "player": {
+        "Player_4": 1,
+        "-": 47,
+        "Player_3": 1,
+        "Player_1": 1
+      },
+      "method": {
+        "roster_stereo": 50
+      }
+    },
+    "in_rally": {
+      "status": {
+        "confirmed": 3,
+        "unassigned": 46
+      },
+      "reason": {
+        "unique_match": 3,
+        "too_far": 46
+      },
+      "player": {
+        "Player_4": 1,
+        "-": 46,
+        "Player_3": 1,
+        "Player_1": 1
+      },
+      "method": {
+        "roster_stereo": 49
+      }
+    },
+    "between": {
+      "status": {
+        "confirmed": 15,
+        "unassigned": 56
+      },
+      "reason": {
+        "unique_match": 15,
+        "too_far": 54,
+        "half_conflict": 1,
+        "no_contact_evidence": 1
+      },
+      "player": {
+        "Player_1": 4,
+        "-": 56,
+        "Player_2": 3,
+        "Player_3": 7,
+        "Player_4": 1
+      },
+      "method": {
+        "roster_bbox": 19,
+        "roster_stereo": 52
+      }
+    },
+    "unknown": {
+      "status": {
+        "unassigned": 4,
+        "confirmed": 2
+      },
+      "reason": {
+        "too_far": 4,
+        "unique_match": 2
+      },
+      "player": {
+        "-": 4,
+        "Player_3": 1,
+        "Player_4": 1
+      },
+      "method": {
+        "roster_stereo": 4,
+        "roster_bbox": 2
+      }
+    }
+  },
+  "old_confirmed_review": [
+    {
+      "time": 49.866667,
+      "status": "unassigned",
+      "reason": "too_far",
+      "evidence": {
+        "distance_ft": 11.63,
+        "same_half": true,
+        "court_xy": [
+          12.499,
+          7.472
+        ],
+        "sample_ms": 49866.667,
+        "global_player_id": "global_player_1"
+      }
+    },
+    {
+      "time": 50.233333,
+      "status": "unassigned",
+      "reason": "too_far",
+      "evidence": {
+        "distance_ft": 12.073,
+        "same_half": true,
+        "court_xy": [
+          12.104,
+          8.942
+        ],
+        "sample_ms": 50233.333,
+        "global_player_id": "global_player_1"
+      }
+    },
+    {
+      "time": 116.6,
+      "status": "unassigned",
+      "reason": "too_far",
+      "evidence": {
+        "distance_ft": 12.49,
+        "same_half": true,
+        "court_xy": [
+          12.192,
+          31.2
+        ],
+        "sample_ms": 116600.0,
+        "global_player_id": "global_player_3"
+      }
+    }
+  ],
+  "shots": {
+    "count": 132,
+    "status": {
+      "confirmed": 21,
+      "unassigned": 111
+    },
+    "before": 15,
+    "between": 69
+  },
+  "individual_shots": {
+    "Player_1": 5,
+    "Player_2": 3,
+    "Player_3": 8,
+    "Player_4": 2
+  },
+  "confirmed": [
+    {
+      "time": 9.033333,
+      "view": "cam_2",
+      "player": "Player_3",
+      "evidence": {
+        "distance_px": 0.0,
+        "height_px": 137.62,
+        "track_id": 36,
+        "sample_ms": 9033.333,
+        "global_player_id": "global_player_4"
+      },
+      "margin": 1.0
+    },
+    {
+      "time": 31.466667,
+      "view": "cam_1",
+      "player": "Player_4",
+      "evidence": {
+        "distance_px": 0.0,
+        "height_px": 382.4,
+        "track_id": 1,
+        "sample_ms": 31466.667,
+        "global_player_id": "global_player_3"
+      },
+      "margin": 1.0
+    },
+    {
+      "time": 35.733333,
+      "view": "cam_2",
+      "player": "Player_4",
+      "evidence": {
+        "distance_px": 0.0,
+        "height_px": 110.64,
+        "track_id": 110,
+        "sample_ms": 35733.333,
+        "global_player_id": "global_player_3"
+      },
+      "margin": 1.0
+    },
+    {
+      "time": 38.266667,
+      "view": "cam_2",
+      "player": "Player_4",
+      "evidence": {
+        "distance_ft": 4.052,
+        "same_half": true,
+        "court_xy": [
+          15.628,
+          42.662
+        ],
+        "sample_ms": 38266.667,
+        "global_player_id": "global_player_3"
+      },
+      "margin": 0.3803
+    },
+    {
+      "time": 43.766667,
+      "view": "cam_1",
+      "player": "Player_1",
+      "evidence": {
+        "distance_px": 0.0,
+        "height_px": 134.24,
+        "track_id": 244,
+        "sample_ms": 43766.667,
+        "global_player_id": "global_player_1"
+      },
+      "margin": 1.0
+    },
+    {
+      "time": 44.133333,
+      "view": "cam_1",
+      "player": "Player_1",
+      "evidence": {
+        "distance_px": 3.96,
+        "height_px": 129.36,
+        "track_id": 244,
+        "sample_ms": 44133.333,
+        "global_player_id": "global_player_1"
+      },
+      "margin": 0.9388
+    },
+    {
+      "time": 44.533333,
+      "view": "cam_1",
+      "player": "Player_1",
+      "evidence": {
+        "distance_px": 5.55,
+        "height_px": 126.59,
+        "track_id": 244,
+        "sample_ms": 44533.333,
+        "global_player_id": "global_player_1"
+      },
+      "margin": 0.9124
+    },
+    {
+      "time": 51.833333,
+      "view": "cam_2",
+      "player": "Player_2",
+      "evidence": {
+        "distance_px": 0.0,
+        "height_px": 351.47,
+        "track_id": 143,
+        "sample_ms": 51833.333000000006,
+        "global_player_id": "global_player_2"
+      },
+      "margin": 1.0
+    },
+    {
+      "time": 52.166667,
+      "view": "cam_2",
+      "player": "Player_2",
+      "evidence": {
+        "distance_px": 0.0,
+        "height_px": 358.67,
+        "track_id": 143,
+        "sample_ms": 52166.666999999994,
+        "global_player_id": "global_player_2"
+      },
+      "margin": 1.0
+    },
+    {
+      "time": 56.2,
+      "view": "cam_2",
+      "player": "Player_3",
+      "evidence": {
+        "distance_ft": 3.657,
+        "same_half": true,
+        "court_xy": [
+          12.241,
+          32.973
+        ],
+        "sample_ms": 56200.0,
+        "global_player_id": "global_player_4"
+      },
+      "margin": 0.1887
+    },
+    {
+      "time": 59.466667,
+      "view": "cam_2",
+      "player": "Player_3",
+      "evidence": {
+        "distance_ft": 2.47,
+        "same_half": true,
+        "court_xy": [
+          11.488,
+          38.563
+        ],
+        "sample_ms": 59466.667,
+        "global_player_id": "global_player_4"
+      },
+      "margin": 0.5876
+    },
+    {
+      "time": 59.8,
+      "view": "cam_1",
+      "player": "Player_3",
+      "evidence": {
+        "distance_ft": 0.761,
+        "same_half": true,
+        "court_xy": [
+          11.526,
+          38.238
+        ],
+        "sample_ms": 59800.0,
+        "global_player_id": "global_player_4"
+      },
+      "margin": 0.7691
+    },
+    {
+      "time": 65.5,
+      "view": "cam_1",
+      "player": "Player_1",
+      "evidence": {
+        "distance_px": 0.23,
+        "height_px": 121.85,
+        "track_id": 359,
+        "sample_ms": 65500.0,
+        "global_player_id": "global_player_1"
+      },
+      "margin": 0.9963
+    },
+    {
+      "time": 85.266667,
+      "view": "cam_1",
+      "player": "Player_1",
+      "evidence": {
+        "distance_ft": 2.687,
+        "same_half": true,
+        "court_xy": [
+          12.122,
+          8.949
+        ],
+        "sample_ms": 85266.667,
+        "global_player_id": "global_player_1"
+      },
+      "margin": 0.5645
+    },
+    {
+      "time": 92.933333,
+      "view": "cam_1",
+      "player": "Player_3",
+      "evidence": {
+        "distance_px": 0.0,
+        "height_px": 376.54,
+        "track_id": 422,
+        "sample_ms": 92933.333,
+        "global_player_id": "global_player_4"
+      },
+      "margin": 1.0
+    },
+    {
+      "time": 95.1,
+      "view": "cam_1",
+      "player": "Player_3",
+      "evidence": {
+        "distance_px": 0.0,
+        "height_px": 383.07,
+        "track_id": 422,
+        "sample_ms": 95100.0,
+        "global_player_id": "global_player_4"
+      },
+      "margin": 1.0
+    },
+    {
+      "time": 96.7,
+      "view": "cam_1",
+      "player": "Player_3",
+      "evidence": {
+        "distance_px": 0.0,
+        "height_px": 379.56,
+        "track_id": 422,
+        "sample_ms": 96700.0,
+        "global_player_id": "global_player_4"
+      },
+      "margin": 1.0
+    },
+    {
+      "time": 97.1,
+      "view": "cam_1",
+      "player": "Player_3",
+      "evidence": {
+        "distance_px": 0.0,
+        "height_px": 380.75,
+        "track_id": 422,
+        "sample_ms": 97100.0,
+        "global_player_id": "global_player_4"
+      },
+      "margin": 1.0
+    },
+    {
+      "time": 97.466667,
+      "view": "cam_1",
+      "player": "Player_3",
+      "evidence": {
+        "distance_px": 0.0,
+        "height_px": 381.43,
+        "track_id": 422,
+        "sample_ms": 97466.667,
+        "global_player_id": "global_player_4"
+      },
+      "margin": 1.0
+    },
+    {
+      "time": 100.766667,
+      "view": "cam_1",
+      "player": "Player_2",
+      "evidence": {
+        "distance_px": 5.98,
+        "height_px": 106.64,
+        "track_id": 447,
+        "sample_ms": 100766.667,
+        "global_player_id": "global_player_2"
+      },
+      "margin": 0.8879
+    },
+    {
+      "time": 119.733333,
+      "view": "cam_2",
+      "player": "Player_4",
+      "evidence": {
+        "distance_px": 0.0,
+        "height_px": 106.08,
+        "track_id": 336,
+        "sample_ms": 119733.333,
+        "global_player_id": "global_player_3"
+      },
+      "margin": 1.0
+    }
+  ]
+}

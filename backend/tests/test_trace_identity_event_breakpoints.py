@@ -135,3 +135,21 @@ def test_derived_conflict_and_duplicate_registry(job):
     assert d["counts"]["Shot/Rally"]["derived_audit_conflict"] == 1
     assert d["counts"]["审计"]["duplicate_registry_slot"] == 1
     assert d["mappings"]["Player_1"]["global_player_id"] is None
+
+
+def test_chain_replacement_and_identity_source(job):
+    put(job, trace.DIAG, run_id="run", provisional_replacement_events=[{"tick": 7}])
+    put(
+        job,
+        "four_player_identification_quality.json",
+        anchor_chain={"Player_1": {"breakpoints": [{"timestamp_ms": 500}]}},
+    )
+    put(
+        job,
+        trace.BALL,
+        events=[dict(event_id="hit", diagnostics={"identity_source": "bootstrap_binding_audit"})],
+    )
+    report = trace.inspect_job(job)
+    assert report["provisional_replacement_events"] == [{"tick": 7}]
+    assert report["anchor_breakpoints"]["Player_1"][0]["timestamp_ms"] == 500
+    assert report["hit_identity_sources"]["bootstrap_binding_audit"] == 1
