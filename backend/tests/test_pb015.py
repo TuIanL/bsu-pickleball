@@ -1,7 +1,6 @@
 from types import SimpleNamespace as NS
 import pytest
 
-from app.vision.player_tracking_engine.multi_object_tracker import DuplicateTrackSuppressor
 from app.vision.multiview.association_global import GlobalPlayerAssociator, JointObservation
 from app.vision.multiview.global_state import GlobalPlayerRegistry
 from app.vision.player_tracking_engine.four_player_quality import (
@@ -11,15 +10,52 @@ from app.vision.player_tracking_engine.four_player_quality import (
 from app.services import canonical_shot_rally_events as events
 
 
-@pytest.mark.parametrize("box,n", [([3, 2, 60, 105], 1), ([20, 2, 80, 180], 2), ([2, 32, 60, 152], 2)])
-def test_nested(box, n):
-    pair = [NS(track_id=i, bbox=b, confidence=0.9) for i, b in enumerate([[0, 0, 60, 180], box])]
-    guard = DuplicateTrackSuppressor()
-    for _ in range(4):
-        rows = guard.filter(pair)
-    assert len(rows) == n
-    if n == 1:
-        assert rows == [pair[1]]
+BODY = [0, 0, 60, 180]
+CROP = [3, 2, 60, 105]
+
+
+def seen(view, y, box, track=1, status="detected"):
+    return JointObservation(
+        view, 0, 0, 5, y, canonical_x_ft=5, canonical_y_ft=y, bbox=box, track_id=track, tracking_status=status
+    )
+
+
+@pytest.mark.parametrize("box,n", [(CROP, 1), ([20, 2, 80, 180], 2), ([2, 32, 60, 152], 2)])
+def test_nested_box_is_one_body(box, n):
+    from app.vision.multiview.nested_observation_guard import duplicate_ids
+
+    pair = [seen("a", 0, BODY, 2), seen("a", -7, box, 1)]
+    assert len(pair) - len(duplicate_ids(pair)) == n
+
+
+@pytest.mark.parametrize(
+    "peer,status,kept",
+    [
+        (None, "detected", "body"),  # one camera: the crop lost its legs
+        (0, "detected", "body"),
+        (-7, "detected", "crop"),  # the full box ends on the net post, not on the feet
+        (-7, "candidate", "crop"),
+        (-3, "detected", "body"),  # the other camera cannot tell them apart
+        (30, "detected", "body"),  # nobody near either box
+        (None, "candidate", "body"),
+    ],
+)
+def test_nested_choice_follows_clear_evidence(peer, status, kept):
+    from app.vision.multiview.nested_observation_guard import duplicate_ids
+
+    body, crop = seen("a", 0, BODY, 2), seen("a", -7, CROP, 1, status)
+    others = [] if peer is None else [seen("b", peer, BODY)]
+    assert duplicate_ids([body, crop, *others]) == {id(crop if kept == "body" else body)}
+
+
+def test_nested_choice_keeps_the_formal_track_without_clear_evidence():
+    from app.vision.multiview.nested_observation_guard import duplicate_ids
+
+    body, crop = seen("a", 0, BODY, 2, "candidate"), seen("a", -7, CROP, 1)
+    assert duplicate_ids([body, crop]) == {id(body)}
+    # Near-equal boxes must not swap tracks from one tick to the next.
+    one, two = seen("a", 0, [0, 0, 60, 180], 4), seen("a", 0, [0, 0, 60, 181], 9)
+    assert duplicate_ids([one, two]) == duplicate_ids([two, one]) == {id(two)}
 
 
 def test_nested_joint_peer():
@@ -246,7 +282,7 @@ def test_interpolated_needs_brackets_and_recovered_needs_track():
     assert not any(s["metric_eligible"] for s in rows[:2])
 
 
-def test_snapshot_excludes_pre_rally_and_ambiguous():
+def test_snapshot_counts_only_confirmed_shots_inside_rallies():
     from app.schemas.shot_rally_events import ShotRallyEventsArtifact
 
     payload = dict(
@@ -259,6 +295,7 @@ def test_snapshot_excludes_pre_rally_and_ambiguous():
         shots=[
             dict(
                 shot_id=str(t),
+                rally_id="r" if 150 <= t < 300 else None,
                 start_ms=t,
                 end_ms=t + 10,
                 contact_ms=t,
@@ -273,7 +310,7 @@ def test_snapshot_excludes_pre_rally_and_ambiguous():
     )
     assert next(
         m for m in snapshot.metrics if m.scope == "player" and m.metric_key == "shot_count"
-    ).evidence_ids == ["200", "350"]
+    ).evidence_ids == ["200"]
 
 
 def test_verified_gate_counts_pause_and_rejects_tampered_sample():
@@ -316,13 +353,55 @@ def test_stereo_has_priority_after_merge():
     )
     seg = dict(
         start_event_id="h",
+        metric_validity="metric_multiview",
         samples=[
             dict(timestamp_sec=0.1, court_xy=[4, 6], validity="approximate_multiview", source="detected")
         ],
     )
-    attribute(dict(events=[e], segments=[seg]), [dict(sample(100, 2, 2), identity_verified=True)], [entry()])
+    rows = [dict(sample(100, 2, 2), identity_verified=True)]
+    attribute(dict(events=[e], segments=[seg]), rows, [entry()])
     assert e["attribution"]["method"] == "roster_stereo"
     assert e["hitter_player_id"] == seg["hitter_player_id"] == "Player_3"
+    # An approximate camera model cannot place the ball well enough to decide.
+    seg.update(metric_validity="approximate_multiview")
+    seg["samples"][0]["court_xy"] = [4, 17]
+    e["image_xy"] = [20, 45]
+    attribute(dict(events=[e], segments=[seg]), rows, [entry()])
+    assert e["attribution"]["method"] == "roster_bbox"
+    assert e["hitter_player_id"] == "Player_3"
+
+
+@pytest.mark.parametrize(
+    "other,provenance,confirmed",
+    [([20, 45], "detected", True), ([400, 45], "detected", False), ([400, 45], "interpolated", True)],
+)
+def test_ball_must_touch_the_player_in_both_cameras(other, provenance, confirmed):
+    from app.vision.multiview.roster_hits import attribute
+
+    hit = dict(
+        event_id="h", event_type="hit", timestamp_sec=0.1, image_xy=[20, 45], diagnostics={"view_id": "a"}
+    )
+    path = [dict(timestamp_sec=0.1, image_xy=other, provenance=provenance)]
+    seg = dict(start_event_id="h", image_paths_by_view={"b": path})
+    attribute(dict(events=[hit], segments=[seg]), [dict(sample(100, 2, 2), identity_verified=True)], [entry()])
+    assert (hit["ownership_status"] == "confirmed") is confirmed
+    assert len(hit["diagnostics"]["contact_evidence"]["views"]) == (2 if provenance == "detected" else 1)
+
+
+def test_one_contact_is_one_hit():
+    from app.vision.multiview.roster_hits import attribute
+
+    times = [0.1, 0.3, 0.9]
+    hits = [
+        dict(event_id=str(t), event_type="hit", timestamp_sec=t, image_xy=[x, 45], diagnostics={"view_id": "a"})
+        for t, x in zip(times, [48, 20, 20])
+    ]
+    segs = [dict(start_event_id=str(t)) for t in times]
+    rows = [dict(sample(t * 1000, 2, 2), identity_verified=True) for t in times]
+    attribute(dict(events=hits, segments=segs), rows, [entry()])
+    assert [h["hitter_player_id"] for h in hits] == [None, "Player_3", "Player_3"]
+    assert hits[0]["diagnostics"]["ownership_reason"] == "same_contact"
+    assert segs[0]["ownership_status"] == "unassigned" and segs[0]["hitter_player_id"] is None
 
 
 def test_f1_preserves_raw_provenance():
@@ -385,6 +464,7 @@ def test_v3_segment_local_clock_and_half_conflict():
     )
     b = dict(
         schema_version="reconstructed_ball_trajectory.v3",
+        coordinate_semantics={"validity": "metric_multiview"},
         events=[hit],
         segments=[seg],
         diagnostics={"segment_windows": [dict(segment_id="s", start_sec=10)]},
@@ -419,14 +499,18 @@ def test_overlay_uses_verified_start_before_rally():
     from app.vision.multiview.fused_overlay_bundle import JointOverlayEvidenceBundle
 
     b = JointOverlayEvidenceBundle(
+        reference_view_id="cam_1",
         identity_start_ms_by_global={"g": 100},
         fused_samples={
             "g": {
                 2: {"identity_verified": True},
-                3: {"identity_verified": False},
+                # A short predicted gap after the anchor keeps its own display rules.
+                3: {"identity_verified": False, "identity_status": "predicted"},
+                4: {"identity_verified": True, "excluded_identity_views": ["cam_1"]},
             }
         },
     )
     assert not FusedPlayerOverlayBuilder._identity_visible(b, "g", 1, 99)
     assert FusedPlayerOverlayBuilder._identity_visible(b, "g", 2, 100)
-    assert not FusedPlayerOverlayBuilder._identity_visible(b, "g", 3, 150)
+    assert FusedPlayerOverlayBuilder._identity_visible(b, "g", 3, 150)
+    assert not FusedPlayerOverlayBuilder._identity_visible(b, "g", 4, 200)

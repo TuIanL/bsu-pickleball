@@ -1008,12 +1008,9 @@ def build_metric_snapshot(
         )
     )
 
-    first_rally = min((r.start_ms for r in events.rallies), default=0)
+    # A ball held, picked up or knocked back between rallies is not a shot.
     individual = [
-        s
-        for s in shots
-        if s.ownership_status == "confirmed"
-        and (s.contact_ms if s.contact_ms is not None else s.start_ms) >= first_rally
+        s for s in shots if s.ownership_status == "confirmed" and (s.rally_id or not events.rallies)
     ]
     player_ids = sorted({shot.hitter_player_id for shot in individual if shot.hitter_player_id})
     for player_id in player_ids:
@@ -1060,7 +1057,7 @@ def build_metric_snapshot(
 
     team_ids = sorted({shot.team_id for shot in shots if shot.team_id})
     for team_id in team_ids:
-        team_shots = [shot for shot in shots if shot.team_id == team_id and shot.ownership_status == "confirmed"]
+        team_shots = [shot for shot in individual if shot.team_id == team_id]
         metrics.append(_count_metric("shot_count", "team", team_id, [shot.shot_id for shot in team_shots]))
 
     if match_format == "singles":
@@ -1479,7 +1476,7 @@ def generate_and_persist_canonical_events(
                 job_id=job.id,
                 video_id=result.video_id,
                 match_format=job.metadata.matchFormat,
-                rallies=rally_contexts if formal_boundaries is not None and formal_boundaries[0] else [],
+                rallies=rally_contexts if formal_boundaries[0] and formal_boundaries[2] == "formal_segmentation_plan" else [],
                 roster=roster,
                 binding_audit=binding_audit,
                 trajectory_payload=_load_kitchen_trajectory(job, storage, artifact_cache),

@@ -179,10 +179,10 @@ def verify(samples, entries, frames):
                             if ref and dist(xy, ref) <= RADIUS:
                                 relay = all(
                                     dist(p, ref) >= dist(xy, ref) + MARGIN
+                                    if (p := point(t, v, alt))
+                                    else not _near(b, frames[t][v][k])
                                     for alt, b in frames[t][v].items()
-                                    if alt != k
-                                    and not same_fragment(b[2], frames[t][v][k][2])
-                                    and (p := point(t, v, alt))
+                                    if alt != k and not same_fragment(b[2], frames[t][v][k][2])
                                 )
                         # The old track itself may still be detected, while the
                         # fusion picked its nested crop for one frame.

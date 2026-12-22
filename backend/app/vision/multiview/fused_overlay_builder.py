@@ -801,7 +801,6 @@ class FusedPlayerOverlayBuilder:
         final = bundle.fused_sample_for(gid, frame_index) or {}
         return (
             final.get("identity_status") != "unverified_pre_anchor"
-            and final.get("identity_verified") is not False
             and bundle.reference_view_id not in final.get("excluded_identity_views", [])
             and now_ms >= bundle.identity_start_ms_by_global.get(gid, 0)
         )

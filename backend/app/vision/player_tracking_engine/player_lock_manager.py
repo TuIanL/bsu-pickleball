@@ -80,15 +80,19 @@ class PlayerLockManager:
         frame_height: int | None = None,
         appearance_by_track: dict[int, PlayerAppearanceDescriptor] | None = None,
     ) -> PlayerLockUpdate:
-        from app.vision.multiview.nested_observation_guard import nested_body, body_rank
+        from app.vision.multiview.nested_observation_guard import nested_body, smaller_body
 
-        # During the suppressor's sustain window two tracks may still be live.
-        # Only one may accumulate bootstrap hits or compete for a vacant slot.
+        # Two boxes of one body may both be live. Only one may accumulate bootstrap
+        # hits or compete for a vacant slot, and a slot never loses its own track.
+        held = self.get_active_track_ids()
         shadows = set()
         for index, a in enumerate(positions):
             for b in positions[index + 1 :]:
-                if nested_body(a.bbox, b.bbox) and a.bbox != b.bbox:
-                    loser = max((a, b), key=lambda pos: body_rank(pos.bbox, pos.confidence))
+                if a.bbox != b.bbox and nested_body(a.bbox, b.bbox):
+                    if (a.track_id in held) != (b.track_id in held):
+                        loser = b if a.track_id in held else a
+                    else:
+                        loser = smaller_body(a, b)
                     shadows.add(loser.track_id)
         if shadows:
             positions = [pos for pos in positions if pos.track_id not in shadows]

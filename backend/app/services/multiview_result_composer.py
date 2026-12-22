@@ -806,6 +806,7 @@ class MultiViewResultComposer:
         metric_tracks: list[ProjectedTrackPoint] | None = None,
         identity_start_ms_by_global: dict[str, float] | None = None,
         frozen_roster_job: bool = False,
+        identity_samples: list[dict[str, object]] | None = None,
     ) -> None:
         """joint 模式产出前端视觉层产物（2026-08-13 修复：此前 artifacts 全空）。
 
@@ -962,7 +963,8 @@ class MultiViewResultComposer:
             setattr(artifacts, key, value)
         self._augment_visualization_identity_quality(
             job_id=job.id,
-            samples=list(fused_artifact.get("samples") or []),
+            # 个人图层只收已核验样本；充分性要连同被排除的样本一起算。
+            samples=identity_samples if identity_samples is not None else list(fused_artifact.get("samples") or []),
             roster_map=roster_map or {},
         )
 
@@ -1573,6 +1575,11 @@ class MultiViewResultComposer:
             metric_tracks=metric_tracks,
             identity_start_ms_by_global=identity_start_ms_by_global,
             frozen_roster_job=frozen_roster_job,
+            identity_samples=(
+                [sample for sample in final_rows if sample["take_timestamp_ms"] >= window["start_ms"]]
+                if frozen_roster_job
+                else None
+            ),
         )
         ball_status, ball_detail = self._publish_joint_ball_artifacts(
             job=job,

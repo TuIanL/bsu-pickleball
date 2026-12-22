@@ -156,6 +156,10 @@ def repair_persisted_multiview_overlay(
     if final_source != "refined_f1" or not trajectory_path.exists():
         trajectory_path = run_dir / "fused_player_trajectory.f0.v2.json"
     trajectory = _read_json(trajectory_path)
+    # The run folder keeps the trajectory from before identity verification.
+    published = _read_json(storage.fused_trajectory_json_path(job.id))
+    if published and "anchor_chain" in published:
+        trajectory = published
     if trajectory is None:
         return None
 

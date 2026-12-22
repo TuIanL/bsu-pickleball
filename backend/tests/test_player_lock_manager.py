@@ -707,4 +707,17 @@ def test_nested_detections_cannot_bootstrap_two_slots():
                 pos(2, frame, 5, 39, bbox=[103, 51, 160, 180]),
             ],
         )
-    assert [s.current_track_id for s in manager.slots.values() if s.state == "locked"] == [2]
+    # 腿被切掉的小框会把脚点推远，完整的框才是本人
+    assert [s.current_track_id for s in manager.slots.values() if s.state == "locked"] == [1]
+
+
+def test_nested_box_never_takes_a_locked_players_slot():
+    manager = PlayerLockManager(_doubles_config())
+    crop = [103, 51, 160, 180]
+    for frame in range(10):
+        manager.update(frame, positions=[pos(1, frame, 5, 5, bbox=crop)])
+    assert [s.current_track_id for s in manager.slots.values() if s.state == "locked"] == [1]
+    update = manager.update(
+        10, positions=[pos(1, 10, 5, 5, bbox=crop), pos(2, 10, 5, 12, bbox=[100, 50, 160, 260])]
+    )
+    assert update.eligible_track_ids == {1}

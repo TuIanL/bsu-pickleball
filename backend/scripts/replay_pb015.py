@@ -168,6 +168,7 @@ def replay(job, run):
         dict(
             time=e["timestamp_sec"],
             status=e["ownership_status"],
+            player=e["hitter_player_id"],
             reason=e["diagnostics"]["ownership_reason"],
             evidence=e["diagnostics"]["contact_evidence"],
         )
@@ -199,6 +200,7 @@ def replay(job, run):
             time=e["timestamp_sec"],
             view=e["diagnostics"]["view_id"],
             player=e["hitter_player_id"],
+            in_rally=any(b["start_ms"] <= e["timestamp_sec"] * 1000 < b["end_ms"] for b in boundaries),
             evidence=e["diagnostics"]["contact_evidence"],
             margin=e["attribution"]["score_margin"],
         )
@@ -278,19 +280,30 @@ def main():
         )
     lines += [
         "",
-        f"去重后 {result['shots']['count']} 个 Shot，首回合前 {result['shots']['before']} 个保留但不计入个人统计，之后不在回合内的有 {result['shots']['between']} 个。",
+        f"去重后 {result['shots']['count']} 个 Shot。首回合前 {result['shots']['before']} 个和之后不在回合内的 {result['shots']['between']} 个保留归属，但不计入个人统计。",
         "",
-        "旧有 3 个本地 Player_2 署名在本次距离门下均未确认。49.867 和 50.233 秒虽贴近 P2 图像框，但场地球路与 P2 相距超过 11 ft。116.600 秒的图像框实际对应 P3，三维位置也不足以确认。",
+        "计入个人统计的击球："
+        + "、".join(f"{p} {n} 次" for p, n in sorted(result["individual_shots"].items()))
+        + "。",
+        "",
+        "旧产物用本地编号确认的击球，重算后为 "
+        + "、".join(
+            f"{r['time']:.3f} 秒 {r['player'] or r['reason']}" for r in result["old_confirmed_review"]
+        )
+        + "。",
     ]
-    lines += ["", "## 逐帧复核清单", "", "|秒|机位|名册|证据|领先|", "|---:|---|---|---|---:|"]
-    cases = result["confirmed"]
-    for i in range(min(15, len(cases))):
-        c = cases[i * len(cases) // 15]
+    lines += ["", "## 回合内确认的击球", "", "|秒|机位|名册|证据|领先|", "|---:|---|---|---|---:|"]
+    for c in result["confirmed"]:
+        if not c["in_rally"]:
+            continue
         ev = c["evidence"]
         proof = (
             f"场地 {ev['distance_ft']} ft，同半场"
             if "distance_ft" in ev
-            else f"t{ev['track_id']}，距框 {ev['distance_px']} px，框高 {ev['height_px']} px"
+            else "；".join(
+                f"{v} t{x['track_id']} 距框 {x['distance_px']} px，框高 {x['height_px']} px"
+                for v, x in sorted(ev["views"].items())
+            )
         )
         lines.append(f"|{c['time']:.3f}|{c['view']}|{c['player']}|{proof}|{c['margin']}|")
     (args.out / "replay.md").write_text("\n".join(lines) + "\n")

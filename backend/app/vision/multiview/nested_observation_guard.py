@@ -101,21 +101,39 @@ def nested_body(a, b):
     )
 
 
-def body_rank(box, confidence):
-    # Prefer the higher foot when heads and widths coincide, otherwise wider.
-    return (round(box[3] / 10), -(box[2] - box[0]), -confidence)
+def smaller_body(a, b):
+    """The crop of two nested boxes. Near-equal boxes keep the longer-lived track.
+
+    A crop that loses the legs puts the foot several feet too far away, so the
+    fuller box is the body unless the other camera says otherwise.
+    """
+    x, y = ((o.bbox[2] - o.bbox[0]) * (o.bbox[3] - o.bbox[1]) for o in (a, b))
+    if max(x, y) >= 1.1 * min(x, y):
+        return a if x < y else b
+    return max((a, b), key=lambda o: (o.track_id is None, o.track_id or 0))
 
 
 def duplicate_ids(observations):
-    from math import dist
+    """One body, one observation. The other camera decides only when it clearly can."""
+    from math import dist, inf
 
-    def rank(o):
-        distances = [
-            dist((o.canonical_x_ft, o.canonical_y_ft), (p.canonical_x_ft, p.canonical_y_ft))
-            for p in observations
-            if p.view_id != o.view_id and p.detection_origin == "base"
-        ]
-        return (min(distances + [4.0]), *body_rank(o.bbox, o.confidence))
+    def support(o):
+        return min(
+            (
+                dist((o.canonical_x_ft, o.canonical_y_ft), (p.canonical_x_ft, p.canonical_y_ft))
+                for p in observations
+                if p.view_id != o.view_id and p.detection_origin == "base"
+            ),
+            default=inf,
+        )
+
+    def loser(a, b):
+        near, far = sorted((a, b), key=support)
+        if support(near) <= 4.0 and support(far) - support(near) >= 2.0:
+            return far
+        if (a.tracking_status == "candidate") != (b.tracking_status == "candidate"):
+            return a if a.tracking_status == "candidate" else b
+        return smaller_body(a, b)
 
     rejected = set()
     for i, a in enumerate(observations):
@@ -126,7 +144,7 @@ def duplicate_ids(observations):
                 and a.detection_origin == b.detection_origin == "base"
                 and nested_body(a.bbox, b.bbox)
             ):
-                rejected.add(id(max((a, b), key=rank)))
+                rejected.add(id(loser(a, b)))
     return rejected
 
 
