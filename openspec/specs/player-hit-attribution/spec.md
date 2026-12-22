@@ -2,9 +2,7 @@
 
 ## Purpose
 定义击球球员归属能力：基于共享上肢证据与球—球员时空匹配，为通过事件粗门的击球候选评分并判定 `confirmed / ambiguous / unassigned`，所有归属结果仅使用 canonical `Player_N`。
-
 ## Requirements
-
 ### Requirement: 共享上肢证据索引
 系统 SHALL 提供共享的上肢证据索引，从姿态帧提取 wrist/elbow 关键点坐标与运动强度，供击球归属与发球检测共同消费。
 
@@ -92,3 +90,15 @@
 #### Scenario: 契约测试
 - **WHEN** `PlayerTrajectorySample(track_id=17, player_id="Player_2")` 与 `PoseSubject(track_id="17")` 同时存在
 - **THEN** 归属候选 SHALL 映射到 `Player_2`
+
+### Requirement: 联合击球的名册归属
+系统 SHALL 在跨机位去重后仅从联合锚点审计绑定确定击球人，标定达到 metric_multiview 时以双摄场地距离和半场优先，否则要求球在每个同时看到球和该球员的机位都贴近其绑定框。缺测不得加分，同一次接触只确认一次。
+#### Scenario: 次机位击球
+- **WHEN** 唯一胜者通过接触时刻的身份核验
+- **THEN** 发布该名册身份及证据，禁止本地编号
+#### Scenario: 身份不足
+- **WHEN** 胜者未核验或领先不足
+- **THEN** 分别保留未分配或含糊状态并记录原因
+#### Scenario: 近似标定
+- **WHEN** 场景标定只是近似
+- **THEN** 不用三维球位置判断远近，改用两个机位的画面证据
