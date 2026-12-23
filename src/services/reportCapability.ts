@@ -62,7 +62,7 @@ function hasValidMovementMetrics(result: AnalysisPipelineResult): boolean {
 
 function hasAvailableStructuredVisualization(result: AnalysisPipelineResult): boolean {
   const artifacts = result.artifacts;
-  if (!artifacts?.structured_visualization_data_path) return false;
+  if (!artifacts?.structured_visualization_data_url) return false;
   return !["failed", "skipped", "unavailable", "no_data"].includes(
     artifacts.position_visualizations_status ?? "available",
   );

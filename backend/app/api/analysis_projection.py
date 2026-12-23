@@ -45,6 +45,8 @@ PublicNode = create_model(
 
 PublicArtifacts = create_model(
     "PublicArtifacts",
+    # 磁盘路径不公开；结果页只需知道区域可视化是否存在以及从哪里读取。
+    structured_visualization_data_url=(str | None, None),
     **_fields(AnalysisArtifacts, """
         artifact_storage_status artifact_storage_reason match_state_segmentation_url
         match_state_segmentation_status match_state_segmentation_detail tracking_overlay_url
@@ -87,8 +89,23 @@ PublicStage = create_model(
     """),
 )
 
+class PublicJointView(BaseModel):
+    """双机位结果页切换画面所需的展示字段；不含 cameraId 等来源绑定信息。"""
+
+    cameraSlot: Literal["cam_1", "cam_2"]
+    videoId: str | None = None
+    calibrationId: str | None = None
+    courtOrientation: Literal["identity", "rotate_180", "mirror_x", "mirror_y"] | None = None
+    imageWidth: int | None = None
+    imageHeight: int | None = None
+    sourceTimestampOffsetMs: float | None = None
+    sourceTimestampRate: float | None = None
+    sourceTimestampMappingStatus: Literal["available", "degraded", "unavailable"] | None = None
+
+
 PublicJob = create_model(
     "PublicJob",
+    jointViewInputs=(list[PublicJointView], []),
     stages=(list[PublicStage], ...),
     metadata=(PublicMetadata, ...),
     nodeRuns=(list[PublicNode], ...),
@@ -180,8 +197,9 @@ _PRIVATE = _ARTIFACT_PRIVATE | {
 }
 # 路径可以含空格，所以匹配到行尾；但斜杠后紧跟空白是正文里的分隔符
 # （如阶段说明“双视频 / 双标定 / 同步信息检查通过”），不能当成路径吞掉后半句。
+# /reports/<类型> 是报告入口的前端路由，不是宿主路径。
 _PATH = re.compile(
-    r"""(?i:file://)[^"'<>\r\n]*|(?<![\w/])/(?!api/|assets/|static/|/|\s)[^"'<>\r\n]+"""
+    r"""(?i:file://)[^"'<>\r\n]*|(?<![\w/])/(?!api/|assets/|static/|reports/(?:movement|diagnosis|performance)(?![^"'<>\r\n])|/|\s)[^"'<>\r\n]+"""
     r"""|(?<!\w)[a-zA-Z]:[\\/][^"'<>\r\n]*|(?:\\\\|(?<![:/])//)[^"'<>\r\n]+"""
 )
 # 整条隐藏仅用于日志、运行轨迹和异常等可能含序列化内部记录的文本出口。
@@ -230,6 +248,15 @@ def public_json(value, *, diagnostic=False):
     return _project(value, _PRIVATE, diagnostic)
 
 
+def public_result(result):
+    payload = public_json(result.model_dump(mode="json"))
+    if result.artifacts.structured_visualization_data_path:
+        payload["artifacts"]["structured_visualization_data_url"] = (
+            f"/api/analysis/jobs/{result.job_id}/visualization-data"
+        )
+    return payload
+
+
 def public_artifact(value):
     return _project(value, _ARTIFACT_PRIVATE, False)
 
@@ -276,12 +303,31 @@ def _current_ref(source, db):
         return None
 
 
+def _legacy_upload(job):
+    """引入来源快照前的普通上传：任务没有任何录制或相机声明，且登记明确该视频来自上传。
+
+    只用于公开展示归属，不写回记录，也不让旧任务参与来源等价判断或复用。
+    """
+    meta = job.metadata
+    declared = (job.recordingSessionId, meta.recording_session_id, meta.capture_take_id, job.cameraSlot,
+                meta.camera_slot, meta.camera_id, meta.session_dir, job.captureSegmentId, job.parentJobId)
+    if (getattr(job, "invalidLineage", False) or getattr(job, "recordingSourceSnapshot", None)
+            or job.analysisKind != "single_view" or any(declared)):
+        return None
+    if not job.videoId or meta.videoId not in (None, job.videoId):
+        return None
+    video = lineage.video_service.get_video(job.videoId)
+    if not video or video.id != job.videoId or video.source != "upload":
+        return None
+    return lineage.snapshot_for(None, video.id, declared_by="legacy")
+
+
 def public_job(job, db=None):
-    source = lineage.resolve_job_source(job, db, canonicalize=False)
+    source = lineage.resolve_job_source(job, db, canonicalize=False) or _legacy_upload(job)
     status = "unknown" if not source else "upload" if source.kind == "upload" else "verified_recording"
     sid = source.sessionId if source else None
     slot = source.cameraSlot if source else None
-    payload = job.model_dump(mode="json", include=set(PublicJob.model_fields))
+    payload = job.model_dump(mode="json", include=set(PublicJob.model_fields) - {"jointViewInputs"})
     payload.update(sourceStatus=status, sourceAssetRef=_current_ref(source, db),
                    recordingSessionId=sid, cameraSlot=slot)
     payload["metadata"].update(recording_session_id=sid, camera_slot=slot,
@@ -289,4 +335,6 @@ def public_job(job, db=None):
                                videoId=source.videoId if source else None)
     if job.analysisEngine == "modular_v1":
         payload.pop("internalErrorMessage", None)
-    return PublicJob.model_validate(public_json(payload)).model_dump(mode="json")
+    # public_json 会按键名整段删除内部机位绑定，展示字段在其后按白名单单独加入。
+    views = [{key: item.get(key) for key in PublicJointView.model_fields} for item in job.jointViewInputs]
+    return PublicJob.model_validate({**public_json(payload), "jointViewInputs": views}).model_dump(mode="json")

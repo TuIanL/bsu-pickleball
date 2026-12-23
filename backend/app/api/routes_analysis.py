@@ -53,7 +53,7 @@ from app.schemas.analysis import (
 )
 from app.api.analysis_projection import (
     AnalysisRoute, PublicJob, PublicReport, PublicResult, artifact_needs_projection,
-    public_artifact, public_job, public_json,
+    public_artifact, public_job, public_json, public_result,
 )
 
 # 模拟分析服务：封装任务的增删查、取消、读取结果/报告等逻辑
@@ -372,7 +372,7 @@ def read_analysis_result(job_id: str) -> PublicResult | PublicJob:
 
     result = get_pipeline_result(job_id)
     if result is not None:
-        return public_json(result.model_dump(mode="json"))
+        return public_result(result)
 
     return public_job(job)
 

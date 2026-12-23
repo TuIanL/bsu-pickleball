@@ -313,6 +313,11 @@ def test_public_parent_with_only_joint_view_inputs(web, monkeypatch):
     assert parent["sourceStatus"] == "verified_recording"
     assert parent["sourceAssetRef"] == {"kind": "sync_recording", "sourceId": "dual"}
     assert "recordingSourceSnapshot" not in jobs.control_plane.get("parent")
+    # 结果页靠这份清单显示 A/B 切换按钮；相机绑定等内部字段不得随之公开。
+    for job in (parent, checked(client.get(URL + "/parent"))):
+        assert [(v["cameraSlot"], v["videoId"], v["calibrationId"]) for v in job["jointViewInputs"]] == [
+            ("cam_1", "recorded", "c1"), ("cam_2", "second", "c2")]
+        assert all("cameraId" not in v for v in job["jointViewInputs"])
 
     wrong = [dict(inputs[0]), dict(inputs[1], cameraId="replacement")]
     jobs.control_plane.upsert(dict(payload, jointViewInputs=wrong))
@@ -413,13 +418,15 @@ def test_result_envelope_redacts_nested_paths(web):
     jobs.storage.write_json(jobs.storage.output_json_path(key), dict(
         job_id=key, status="completed", generated_at=job["createdAt"], stages=[], message="file:///secret/result",
         metrics=dict(distances=[], speeds=[], kitchen_dwell=[], doubles_spacing=[], heatmap=dict(rows=1, cols=1, cells=[])),
-        artifacts=dict(result_json_path="/secret/result"),
+        artifacts=dict(result_json_path="/secret/result", structured_visualization_data_path="/secret/data.json"),
         analysis_window=dict(media_path="secret", internal_message="secret", sidecar_path="secret",
                              nested=[r"\\host\share\secret", "C:/secret", "/secret/result"],
                              recordingSourceSnapshot={"provenance": "secret"}, trustedArtifactLocation={}),
     ))
     result = checked(client.get(f"{URL}/{key}/result"))
     assert result["analysis_window"] == {"nested": ["<path>"] * 3}
+    # 只告诉网页可视化存在及读取地址，不公开磁盘路径。
+    assert result["artifacts"]["structured_visualization_data_url"] == f"/api/analysis/jobs/{key}/visualization-data"
     assert "secret" not in json.dumps(result)
 
 
@@ -431,3 +438,45 @@ def test_spaced_slash_in_text_is_not_a_path():
         assert public_json({"detail": text}) == {"detail": text}
         assert public_artifact({"detail": text}) == {"detail": text}
     assert public_artifact({"detail": "a / b /secret/x y"}) == {"detail": "a / b <path>"}
+
+
+def test_report_routes_are_not_host_paths():
+    from app.api.analysis_projection import public_json
+
+    for path in ("/reports/performance", "/reports/movement", "/reports/diagnosis"):
+        assert public_json({"path": path}) == {"path": path}
+    for path in ("/reports/secret", "/reports/performance/secret", "/reports/performance.json", "/reports/movement x"):
+        assert public_json({"path": path}) == {"path": "<path>"}
+
+
+def test_legacy_upload_is_owned_only_with_registry_proof(web):
+    client, jobs, _ = web
+    payload = jobs.control_plane.get(submit(client, "upload-a")["id"])
+    for key in ("trustedArtifactLocation", "recordingSourceSnapshot"):
+        del payload[key]
+    payload.update(id="legacy")
+    payload["metadata"]["session_dir"] = None  # submit() 故意伪造的路径
+    jobs.control_plane.upsert(payload)
+    before = jobs.control_plane.get("legacy")
+    job = checked(client.get(URL + "/legacy"))
+    assert job["sourceStatus"] == "upload"
+    assert job["sourceAssetRef"] == {"kind": "upload", "sourceId": "upload-a"}
+    assert job["recordingSessionId"] is None
+    assert jobs.control_plane.get("legacy") == before  # 不回填历史记录
+    assert lineage.resolve_job_source(jobs.get("legacy")) is None  # 不参与复用判断
+
+    def status(**changes):
+        meta = changes.pop("metadata", {})
+        jobs.control_plane.upsert(dict(payload, **changes, metadata=dict(payload["metadata"], **meta)))
+        result = checked(client.get(URL + "/legacy"))
+        assert result["sourceStatus"] != "unknown" or result["sourceAssetRef"] is None
+        return result["sourceStatus"]
+
+    # 录制视频、未登记视频，或带有任何录制、机位声明的任务仍为未知。
+    assert status(videoId="recorded", metadata={"videoId": "recorded"}) == "unknown"
+    assert status(videoId="missing", metadata={"videoId": "missing"}) == "unknown"
+    assert status(cameraSlot="cam_1") == "unknown"
+    assert status(metadata={"capture_take_id": "ct_x"}) == "unknown"
+    assert status(metadata={"camera_id": "174"}) == "unknown"
+    assert status(metadata={"session_dir": "/private/spoof"}) == "unknown"
+    assert status(metadata={"videoId": "upload-b"}) == "unknown"

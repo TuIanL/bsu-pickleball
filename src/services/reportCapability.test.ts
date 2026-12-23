@@ -67,7 +67,7 @@ describe("getReportCapability", () => {
       job: completedJob,
       manifest: result({
         artifacts: {
-          structured_visualization_data_path: "/artifacts/job-1/visualization/data.json",
+          structured_visualization_data_url: "/api/analysis/jobs/job-1/visualization-data",
           position_visualizations_status: "available",
         },
       }),
