@@ -561,6 +561,36 @@ describe("VideoAnalysisCard multiview display", () => {
     expect(container.textContent).toContain('00:30');
   });
 
+  it("keeps stroke labels on the current player with boxes hidden and skeleton enabled", () => {
+    const pose: PoseOverlayArtifact = {
+      job_id: "job-dual", status: "available", detail: "", keypoint_schema: "rtmpose26",
+      source: { width: 1920, height: 1080 }, skeleton_edges: [],
+      frames: [{ frame_index: 0, timestamp_seconds: 0, subjects: [{
+        track_id: "Player_1", bbox: [100, 100, 180, 300], confidence: .9,
+        keypoints: [{ name: "nose", x: 130, y: 130, confidence: .9, visible: true }],
+      }] }],
+    };
+    const renderView = (view: string) => <VideoAnalysisCard
+      displayViewId={view} fusedPlayerOverlay={makeDualViewOverlay()} fusedPlayerOverlayLoadState="available"
+      labels={emptyLabels} match={match} players={emptyPlayers} timeline={emptyTimeline} videoSrc="/test.mp4"
+      poseOverlay={pose} poseOverlayLoadState="available"
+      shots={["Player_1", "Player_2"].map(hitter_player_id => ({
+        hitter_player_id, ownership_status: "confirmed", contact_ms: 0, stroke_type: "backhand",
+      }))}
+    />;
+    const { container, rerender } = render(renderView("cam_1"));
+    const card = within(container);
+    expect(card.getByText("反手").getAttribute("x")).toBe("140");
+    fireEvent.click(card.getByLabelText("隐藏人体框"));
+    expect(card.queryByTestId("fused-player-Player_1")).toBeNull();
+    expect(card.getByLabelText("隐藏骨架")).toBeTruthy();
+    expect(card.getByText("反手")).toBeTruthy();
+    rerender(renderView("cam_2"));
+    expect(card.getByText("反手").getAttribute("x")).toBe("940");
+    fireEvent.click(card.getByLabelText("隐藏动作标签"));
+    expect(card.queryByText("反手")).toBeNull();
+  });
+
   it("switches Player overlay and minimap together to the selected view", () => {
     function Harness() {
       const [view, setView] = useState("cam_1");

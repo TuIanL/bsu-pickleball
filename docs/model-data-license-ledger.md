@@ -18,6 +18,7 @@
 | W5 | 场地线分割（自动标定） | `models/court-line/best.pt` | `a13afa56c259c21f2dbf8a81eea5d49e84948cc3a1a5441752bfa36bc1d4140c` | 20.7 MB | 自训：YOLO11s-seg，数据 `datasets/court-line-yolo`（由 D1 转换），100 epoch，imgsz 1280，Windows 机器训练，2026-05-18 | AGPL-3.0（内嵌声明）；训练数据 CC BY 4.0（见 D1） | 与 `MODEL_MANIFEST.json` 中 SHA 一致 |
 | W6 | 骨架（RTMPose-m Body8-Halpe26，26 点） | `models/rtmpose/rtmpose-m_simcc-body7_pt-body7-halpe26_700e-256x192-4d3e73dd_20230605.pth` | `4d3e73ddd31222b7b0db36caeda396af1d7630c3b5a60451bdfa99a79e8dbb90` | 55.9 MB | OpenMMLab 官方 checkpoint（下载地址见 `models/README.md`），在 Body7 等多个公开姿态数据集上训练 | MMPose 代码 Apache-2.0；**权重所用训练数据集各自的许可待核实**（部分公开姿态数据集限非商用） | 与 `MODEL_MANIFEST.json` 中 SHA 一致 |
 | W7 | 比赛状态分割（`match_default` 正式包） | `models/match_state/model.pt`（另有 `model_package.json`、`training_profile.json`、`evaluation_report.json`） | `36d58e5afc93d79e911a49e257a1eae8d52293c9ee04ec6c737a596020f76671` | 132.7 MB | 项目自训：`match_state_rgb_only_r3d18_late_fusion` v`rgb_only_v1`，RGB 编码器 torchvision `r3d_18`，训练配置写明 `pretrained: true`（应为 Kinetics-400 预训练，待核实），数据清单 `msd_20260720_34782c9c7907e6ef`（7-20 自采素材） | 预训练权重与 Kinetics 数据集许可**待核实**；自采素材的授权见 §3 | 包内 SHA 与文件一致 |
+| W8 | 双摄正手 / 反手（实验中） | `backend/app/resources/stroke_side_model.v1.json` | `b7ceec9a9f869ce9d257189013a39b04d86f258aac6e67e6bdb990097c48bfad` | 87,353 B | 项目自训，D5 三段视频，849 条样本，三个树模型取均值 | 自有数据，依赖 W6 骨架，球员授权待核实 | 已使用，版本 `stroke-side-xgb-20261223` |
 
 不在本机、但代码里预留的路径：`models/pickleball-multitarget/model.pt`、`models/ball/best.pt`、注意力选主球员模型（默认关闭）。本机均不存在，v1.0 不使用。
 
@@ -37,7 +38,7 @@
 | D2 | TrackNet 网球数据（转换为 YOLO 格式） | 训练机 `datasets/tracknet_yolo/`（本机未见） | 按目录名推断为 TrackNet 公开数据 | **待核实** | W4 |
 | D3 | 匹克球球检测标注 | 训练机 `data/annotations/yolo/`（本机未见） | 推断为项目自采视频自标，**待核实** | 自有（待确认） | W3 |
 | D4 | 比赛状态数据集 `msd_20260720_…` | 外接盘自采素材派生 | 2026-07-20 等场次自采双摄素材 | 自有；**球员肖像与使用授权待确认** | W7 |
-| D5 | 动作分类数据（1084 条源标注） | `动作分类/pickleball-action-dataset`（外部目录） | 自采自标 | 自有 | 研究线，v1.0 不用 |
+| D5 | 动作分类数据（1084 条源标注） | `动作分类/pickleball-action-dataset`（外部目录） | 自采自标 | 自有 | 已使用（W8，849 条人工核对样本） |
 
 ## 4. 待核实与建议的后续（不在本次范围内执行）
 

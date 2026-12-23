@@ -558,3 +558,49 @@ def test_landing_trajectory_maps_confirmed_global_identity_without_mutating_arti
     assert hitter_side_at_contact(payload, "Player_1", 1000) == "near"
     assert composer._load_landing_trajectory(job, storage)["samples"] == []
     assert json.loads(fused_path.read_text()) == fused
+
+
+def test_stroke_failure_keeps_canonical_events(tmp_path, monkeypatch):
+    from app.services import stroke_labels
+
+    def fail(*args):
+        raise RuntimeError("optional pass failed")
+
+    job, result = _landing_publish_fixture()
+    storage = _FakeStorage(tmp_path)
+    storage.write_json(
+        storage.reconstructed_ball_trajectory_json_path(job.id),
+        _payload([_segment("flight-1", "shot-001", "hit-1", 1.0)], event_times={"hit-1": 1.0}),
+    )
+    monkeypatch.setattr(stroke_labels, "classify", fail)
+    _, events, _ = composer.generate_and_persist_canonical_events(job, result, storage=storage)
+    assert events.status == "available"
+    assert events.shots[0].contact_ms == 1000
+    assert storage.shot_rally_events_json_path(job.id).exists()
+
+
+def test_multiview_publication_writes_stroke_labels(tmp_path, monkeypatch):
+    from app.services import stroke_labels
+
+    seen = {}
+
+    def label(events, overlay, paths, settings):
+        seen.update(overlay=overlay, paths=paths)
+        events["shots"][0]["stroke_type"] = "forehand"
+        return events
+
+    job, result = _landing_publish_fixture("multiview")
+    storage = _FakeStorage(tmp_path)
+    storage.fused_player_overlay_json_path = lambda job_id: tmp_path / job_id / "fused_player_overlay.json"
+    storage.write_json(storage.fused_player_overlay_json_path(job.id), {"views": {"cam_1": {}, "cam_2": {}}})
+    storage.write_json(
+        storage.reconstructed_ball_trajectory_json_path(job.id),
+        _payload([_segment("flight-1", "shot-001", "hit-1", 1.0)], event_times={"hit-1": 1.0}),
+    )
+    monkeypatch.setattr(stroke_labels, "classify", label)
+    _, events, _ = composer.generate_and_persist_canonical_events(job, result, storage=storage)
+
+    assert seen == {"overlay": {"views": {"cam_1": {}, "cam_2": {}}}, "paths": {}}
+    assert events.shots[0].stroke_type == "forehand"
+    stored = json.loads(storage.shot_rally_events_json_path(job.id).read_text())
+    assert stored["shots"][0]["stroke_type"] == "forehand"

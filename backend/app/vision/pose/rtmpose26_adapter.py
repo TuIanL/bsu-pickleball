@@ -55,24 +55,7 @@ class RTMPose26Adapter:
         # 没有任何可用主体时，直接返回空结果（仍保留帧索引与时间戳）。
         if not usable_subjects:
             return PoseOverlayFrame(frame_index=frame_index, timestamp_seconds=timestamp_seconds)
-        self._validate_schema()  # 校验关键点体系是否为本适配器支持的类型
-
-        model = self._load_model()  # 懒加载（必要时初始化）模型
-        inference_topdown = self._inference_topdown()  # 获取 mmpose 的 top-down 推理函数
-
-        try:
-            import numpy as np  # type: ignore
-        except ImportError as exc:
-            raise RuntimeError("numpy is required to run RTMPose inference") from exc
-
-        # 把所有可用主体的边界框堆叠成一个 numpy 数组，供模型批量推理。
-        boxes = np.array([subject.bbox for subject in usable_subjects], dtype=float)
-        # 兼容不同 mmpose 版本的接口：新版本接受 bbox_format 关键字，旧版本只接受位置参数。
-        try:
-            pose_results = inference_topdown(model, frame, bboxes=boxes, bbox_format="xyxy")
-        except TypeError:
-            pose_results = inference_topdown(model, frame, boxes)
-        pose_results = self._as_result_list(pose_results)  # 统一转成列表，便于按索引取用
+        pose_results = self.infer_boxes(frame, [subject.bbox for subject in usable_subjects])
 
         rendered_subjects: list[PoseSubject] = []
         for index, subject in enumerate(usable_subjects):
@@ -98,6 +81,41 @@ class RTMPose26Adapter:
             timestamp_seconds=timestamp_seconds,
             subjects=rendered_subjects,
         )
+
+    def prepare(self) -> None:
+        self._validate_schema()
+        self._load_model()
+        self._inference_topdown()
+
+    def raw_keypoints(self, frame: Any, bbox: Sequence[float]) -> list[tuple[float, float, float]]:
+        """Return unclipped scores before display hysteresis."""
+        samples = self.infer_boxes(frame, [bbox])
+        if not samples:
+            return []
+        points, scores = self._extract_keypoints(samples[0])
+        return [(x, y, score) for (x, y), score in zip(points, scores, strict=True)]
+
+    def infer_boxes(self, frame: Any, bboxes: Sequence[Sequence[float]]) -> list[Any]:
+        self._validate_schema()  # 校验关键点体系是否为本适配器支持的类型
+
+        model = self._load_model()  # 懒加载（必要时初始化）模型
+        inference_topdown = self._inference_topdown()  # 获取 mmpose 的 top-down 推理函数
+
+        try:
+            import numpy as np  # type: ignore
+        except ImportError as exc:
+            raise RuntimeError("numpy is required to run RTMPose inference") from exc
+
+        # 把所有可用主体的边界框堆叠成一个 numpy 数组，供模型批量推理。
+        boxes = np.array(bboxes, dtype=float)
+        # 兼容不同 mmpose 版本的接口：新版本接受 bbox_format 关键字，旧版本只接受位置参数。
+        try:
+            pose_results = inference_topdown(model, frame, bboxes=boxes, bbox_format="xyxy")
+        except TypeError:
+            pose_results = inference_topdown(model, frame, boxes)
+        pose_results = self._as_result_list(pose_results)  # 统一转成列表，便于按索引取用
+
+        return pose_results
 
     # 加载（或复用已缓存的）RTMPose 模型，包含路径校验与 mmpose 可用性检查。
     def _load_model(self) -> Any:

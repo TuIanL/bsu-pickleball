@@ -1418,7 +1418,10 @@ class AnalysisWorkerRuntime:
         except LocationUnavailable as exc:
             return self._notify_terminal(self.store.mark_failed(job, stages=job.stages, message=str(exc), error_code=exc.code))
         try:
-            return self._execute_pipeline_body(job, heartbeat_failed, sink)
+            from app.services.joint_pose_runtime import joint_pose_scope
+
+            with joint_pose_scope():
+                return self._execute_pipeline_body(job, heartbeat_failed, sink)
         finally:
             self._persist_run_trace_status(job.id, sink)
 

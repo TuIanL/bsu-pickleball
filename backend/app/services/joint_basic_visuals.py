@@ -76,13 +76,9 @@ def publish_joint_basic_visuals(
         phase_index += 1
 
     if pose_enabled:
-        from app.vision.pose.rtmpose26_adapter import RTMPose26Adapter
+        from app.services.joint_pose_runtime import joint_pose_adapter
         from app.services.joint_pose_artifacts import build_joint_pose_artifact
-        estimator = RTMPose26Adapter(
-            config_path=settings.rtmpose_config_path, checkpoint_path=settings.rtmpose_checkpoint_path,
-            device=settings.rtmpose_device, conf_threshold=settings.pose_confidence,
-            conf_exit_threshold=settings.pose_confidence_exit, keypoint_schema=settings.pose_keypoint_schema,
-        )
+        estimator = joint_pose_adapter(settings)
         run_stage(
             "multiview-pose", "双摄球员骨架", lambda cancel, progress: build_joint_pose_artifact(
                 job_id=job.id, reference_view_id=reference_view_id, fused_overlay=overlay,

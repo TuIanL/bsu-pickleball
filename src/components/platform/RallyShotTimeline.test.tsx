@@ -13,6 +13,15 @@ function cloneFixture(): ShotRallyEventsArtifact {
 describe("RallyShotTimeline", () => {
   afterEach(() => cleanup());
 
+  it("在提示和详情显示已确认的正反手", () => {
+    const artifact = cloneFixture();
+    Object.assign(artifact.shots[0], { stage: "return", stroke_type: "forehand",
+      ownership_status: "confirmed", hitter_player_id: "Player_1" });
+    render(<RallyShotTimeline artifact={artifact} loadState="available" />);
+    fireEvent.click(screen.getByRole("button", { name: /正手/ }));
+    expect(screen.getByTestId("rally-shot-details").textContent).toContain("正手");
+  });
+
   it("按权威回合分行并展示阶段、摘要和事件详情", () => {
     render(<RallyShotTimeline artifact={availableFixture} loadState="available" />);
 

@@ -66,7 +66,7 @@ function EventMarker({
 }) {
   const color = STAGE_COLORS[event.stage];
   const playerRing = event.ownershipStatus === "confirmed" ? event.playerColor : "#94A3B8";
-  const label = `${event.shotId} · ${event.stageLabel} · ${event.ownershipLabel}`;
+  const label = `${event.shotId} · ${event.stageLabel} · ${event.ownershipLabel}${event.strokeLabel ? ` · ${event.strokeLabel}` : ""}`;
   return (
     <button
       aria-label={label}
@@ -82,7 +82,7 @@ function EventMarker({
         <span className="block h-full w-full rounded-full" style={{ backgroundColor: color }} />
       </span>
       <span className="pointer-events-none absolute left-1/2 top-8 hidden -translate-x-1/2 whitespace-nowrap rounded-lg bg-[var(--ui-ink)] px-2 py-1 text-[10px] font-bold text-white shadow-lg group-hover:block group-focus:block">
-        {event.stageLabel} · {event.playerLabel}
+        {event.stageLabel} · {event.playerLabel}{event.strokeLabel && ` · ${event.strokeLabel}`}
       </span>
     </button>
   );
@@ -137,7 +137,7 @@ function EventDetails({ event, onSeekToMs }: { event: RallyShotTimelineEvent; on
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <p className="text-xs font-bold uppercase tracking-[0.16em] text-[var(--ui-brand-deep)]">事件详情</p>
-          <h3 className="mt-1 text-base font-black text-[var(--ui-ink)]">{event.shotId} · {event.stageLabel}</h3>
+          <h3 className="mt-1 text-base font-black text-[var(--ui-ink)]">{event.shotId} · {event.stageLabel}{event.strokeLabel && ` · ${event.strokeLabel}`}</h3>
         </div>
         <span className="rounded-full px-2.5 py-1 text-xs font-bold" style={{ backgroundColor: `${STAGE_COLORS[event.stage]}18`, color: STAGE_COLORS[event.stage] }}>
           {event.qualityLabel}
