@@ -1116,12 +1116,12 @@ function RealVideoOverlay({
           fusedRenderFrame?.frame?.players?.map((player) => {
             const label = activeStrokes.get(player.player_id);
             if (!label || !player.bbox || playerGeometry(player) !== "box") return null;
-            const [left, top, right] = player.bbox;
+            const [left, top, right, bottom] = player.bbox;
             const font = Math.max(16, source.width * 0.017);
             const x = Math.max(font * 1.5, Math.min(source.width - font * 1.5, (left + right) / 2));
-            // Reserve the identity line. At the top edge move inside the box below it.
+            // 上方留给身份文字；远端球员贴着画面顶边时改放脚下，避免盖住人。
             const above = top - font * 2.1;
-            const y = above >= font ? above : Math.max(top, 18) + font;
+            const y = above >= font ? above : Math.min(source.height - font, bottom + font);
             return (
               <g key={player.player_id} pointerEvents="none">
                 <rect x={x - font * 1.4} y={y - font * 0.75} width={font * 2.8} height={font * 1.5}

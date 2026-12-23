@@ -591,6 +591,18 @@ describe("VideoAnalysisCard multiview display", () => {
     expect(card.queryByText("反手")).toBeNull();
   });
 
+  it("puts the stroke label under a player at the top edge instead of covering them", () => {
+    const overlay = makeDualViewOverlay();
+    const player = overlay.views!.cam_1.frames[0].players.find(item => item.player_id === "Player_1")!;
+    player.bbox = [100, 10, 140, 110];
+    const { container } = render(<VideoAnalysisCard
+      displayViewId="cam_1" fusedPlayerOverlay={overlay} fusedPlayerOverlayLoadState="available"
+      labels={emptyLabels} match={match} players={emptyPlayers} timeline={emptyTimeline} videoSrc="/test.mp4"
+      shots={[{ hitter_player_id: "Player_1", ownership_status: "confirmed", contact_ms: 0, stroke_type: "forehand" }]}
+    />);
+    expect(Number(within(container).getByText("正手").getAttribute("y"))).toBeGreaterThan(110);
+  });
+
   it("switches Player overlay and minimap together to the selected view", () => {
     function Harness() {
       const [view, setView] = useState("cam_1");
