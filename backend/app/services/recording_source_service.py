@@ -217,7 +217,7 @@ def registration(db, session_id, take_id, videos, slot=None, *, trusted_source=N
                     or set(local.get("registered_video_ids") or {}) != {"cam_1", "cam_2"}):
                 raise mismatch()
             data = local
-        registered = service._registered_inputs(take)
+        registered = service.registered_slots(take)
         mapped = {p["slot"]: p["registered_video_id"] for p in registered}
         if local.get("registered_video_ids") and mapped != local["registered_video_ids"]:
             raise unavailable()

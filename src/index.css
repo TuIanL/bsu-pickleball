@@ -1,4 +1,6 @@
-@import "tailwindcss";
+/* 只在 src/ 里找用到的类名。默认会遍历整个仓库目录，本机的 data/、backend/.venv 有十几万个文件，
+   启动后第一次打开页面会因此多等约 5 秒。 */
+@import "tailwindcss" source("./");
 
 /* Tailwind v4 手动暗色变体：跟随 <html data-theme="dark">，而非系统偏好，
    以保证首次访问恒为亮色（见 spec persistent-ui-theme「默认亮色与持久化主题状态」）。 */

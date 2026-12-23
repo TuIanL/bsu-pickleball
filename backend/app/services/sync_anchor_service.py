@@ -128,7 +128,12 @@ class SyncAnchorAssetService:
         root = Path(take.session_dir or "")
         return _read_json(root / "metadata" / "recording_session.json") or _read_json(root / "manifest.json") or {}
 
-    def _registered_inputs(self, take: CaptureTake) -> list[dict[str, Any]]:
+    def registered_slots(self, take: CaptureTake) -> list[dict[str, str]]:
+        """每个机位登记的视频和摄像头，只读录制清单，不解析逐帧时间文件。
+
+        任务列表会为每个任务核对一次来源，只需要这几个编号；逐帧时间文件每个有几万行，
+        在那里解析会让列表接口耗时数秒。
+        """
         session = self._session_payload(take)
         registered = (
             session.get("registered_video_ids")
@@ -136,14 +141,26 @@ class SyncAnchorAssetService:
             else {}
         )
         slots = session.get("camera_slots") if isinstance(session.get("camera_slots"), dict) else {}
-        result: list[dict[str, Any]] = []
+        result: list[dict[str, str]] = []
         for slot in ("cam_1", "cam_2"):
             video_id = registered.get(slot)
-            slot_payload = slots.get(slot) if isinstance(slots.get(slot), dict) else {}
-            camera_id = slot_payload.get("camera_id") or slot
             if not video_id:
                 continue
-            video = self.video_service.get_video(str(video_id))
+            slot_payload = slots.get(slot) if isinstance(slots.get(slot), dict) else {}
+            result.append(
+                {
+                    "capture_take_id": take.id,
+                    "slot": slot,
+                    "camera_id": str(slot_payload.get("camera_id") or slot),
+                    "registered_video_id": str(video_id),
+                }
+            )
+        return result
+
+    def _registered_inputs(self, take: CaptureTake) -> list[dict[str, Any]]:
+        result: list[dict[str, Any]] = []
+        for entry in self.registered_slots(take):
+            video = self.video_service.get_video(entry["registered_video_id"])
             media_path = Path(video.path).expanduser().resolve(strict=False) if video else None
             sidecar = Path(f"{media_path}.pts.jsonl") if media_path is not None else None
             timing: dict[str, Any] = {}
@@ -154,10 +171,7 @@ class SyncAnchorAssetService:
                     timing = {}
             result.append(
                 {
-                    "capture_take_id": take.id,
-                    "slot": slot,
-                    "camera_id": str(camera_id),
-                    "registered_video_id": str(video_id),
+                    **entry,
                     "media_identity": _identity(media_path),
                     "timing_sidecar_identity": _identity(sidecar),
                     "timing_authority": str(timing.get("timing_authority", "missing")),
