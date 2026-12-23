@@ -447,3 +447,36 @@ def test_report_routes_are_not_host_paths():
         assert public_json({"path": path}) == {"path": path}
     for path in ("/reports/secret", "/reports/performance/secret", "/reports/performance.json", "/reports/movement x"):
         assert public_json({"path": path}) == {"path": "<path>"}
+
+
+def test_legacy_upload_is_owned_only_with_registry_proof(web):
+    client, jobs, _ = web
+    payload = jobs.control_plane.get(submit(client, "upload-a")["id"])
+    for key in ("trustedArtifactLocation", "recordingSourceSnapshot"):
+        del payload[key]
+    payload.update(id="legacy")
+    payload["metadata"]["session_dir"] = None  # submit() 故意伪造的路径
+    jobs.control_plane.upsert(payload)
+    before = jobs.control_plane.get("legacy")
+    job = checked(client.get(URL + "/legacy"))
+    assert job["sourceStatus"] == "upload"
+    assert job["sourceAssetRef"] == {"kind": "upload", "sourceId": "upload-a"}
+    assert job["recordingSessionId"] is None
+    assert jobs.control_plane.get("legacy") == before  # 不回填历史记录
+    assert lineage.resolve_job_source(jobs.get("legacy")) is None  # 不参与复用判断
+
+    def status(**changes):
+        meta = changes.pop("metadata", {})
+        jobs.control_plane.upsert(dict(payload, **changes, metadata=dict(payload["metadata"], **meta)))
+        result = checked(client.get(URL + "/legacy"))
+        assert result["sourceStatus"] != "unknown" or result["sourceAssetRef"] is None
+        return result["sourceStatus"]
+
+    # 录制视频、未登记视频，或带有任何录制、机位声明的任务仍为未知。
+    assert status(videoId="recorded", metadata={"videoId": "recorded"}) == "unknown"
+    assert status(videoId="missing", metadata={"videoId": "missing"}) == "unknown"
+    assert status(cameraSlot="cam_1") == "unknown"
+    assert status(metadata={"capture_take_id": "ct_x"}) == "unknown"
+    assert status(metadata={"camera_id": "174"}) == "unknown"
+    assert status(metadata={"session_dir": "/private/spoof"}) == "unknown"
+    assert status(metadata={"videoId": "upload-b"}) == "unknown"

@@ -303,8 +303,27 @@ def _current_ref(source, db):
         return None
 
 
+def _legacy_upload(job):
+    """引入来源快照前的普通上传：任务没有任何录制或相机声明，且登记明确该视频来自上传。
+
+    只用于公开展示归属，不写回记录，也不让旧任务参与来源等价判断或复用。
+    """
+    meta = job.metadata
+    declared = (job.recordingSessionId, meta.recording_session_id, meta.capture_take_id, job.cameraSlot,
+                meta.camera_slot, meta.camera_id, meta.session_dir, job.captureSegmentId, job.parentJobId)
+    if (getattr(job, "invalidLineage", False) or getattr(job, "recordingSourceSnapshot", None)
+            or job.analysisKind != "single_view" or any(declared)):
+        return None
+    if not job.videoId or meta.videoId not in (None, job.videoId):
+        return None
+    video = lineage.video_service.get_video(job.videoId)
+    if not video or video.id != job.videoId or video.source != "upload":
+        return None
+    return lineage.snapshot_for(None, video.id, declared_by="legacy")
+
+
 def public_job(job, db=None):
-    source = lineage.resolve_job_source(job, db, canonicalize=False)
+    source = lineage.resolve_job_source(job, db, canonicalize=False) or _legacy_upload(job)
     status = "unknown" if not source else "upload" if source.kind == "upload" else "verified_recording"
     sid = source.sessionId if source else None
     slot = source.cameraSlot if source else None
