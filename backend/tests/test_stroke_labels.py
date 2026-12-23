@@ -4,7 +4,7 @@ from unittest.mock import Mock
 
 import pytest
 
-from app.services.stroke_labels import KEY, classify, select_view
+from app.services.stroke_labels import KEY, classify, combine, rank_views
 from scripts import backfill_stroke_labels as cli
 
 SHOT = dict(
@@ -27,7 +27,7 @@ def view(height=200, n=12):
 
 
 def overlay(**kw):
-    return {"views": {"a": view(**kw), "b": view(110)}}
+    return {"views": {"a": view(**kw), "b": view(79)}}
 
 
 def test_selection():
@@ -44,8 +44,8 @@ def test_selection():
     rows[9]["timestamp_seconds"] = 1.4
     rows[10]["players"][0]["evidence_type"] = "guided_observed"
     rows[11]["players"][0]["evidence_type"] = "refined_observed"
-    name, height, samples = select_view(SHOT, views)
-    assert (name, height) == ("a", 200)
+    (name, height, samples), opposite = rank_views(SHOT, views)
+    assert (name, height, opposite[0]) == ("a", 200, "b")
     assert [s.index for s in samples] == [119, 121, 117]
 
 
@@ -106,6 +106,58 @@ def test_per_shot_isolation():
     assert [s["reason"] for s in info] == ["inference_error", "low_confidence", None, None]
     assert info[1]["backhand_probability"] == 0.47
     assert cli.protected(result) == cli.protected(events)
+
+
+@pytest.mark.parametrize(
+    "opposite,label,probability",
+    [([0.02], None, 0.4482), ([0.95], "backhand", 0.9612), ([RuntimeError], "backhand", 0.97)],
+)
+def test_opposite_camera_is_mirrored_and_combined(opposite, label, probability, monkeypatch):
+    seen = []
+    monkeypatch.setattr("app.services.stroke_labels.extract_side_features", lambda points, times: seen.append(points))
+    model = Mock(model_version="v")
+    model.backhand_probability.side_effect = [0.97, *opposite]
+    joints = [[26 - i, 2, 0.9] for i in range(26)]
+    result = classify(
+        {"shots": [SHOT]},
+        {"views": {"a": view(), "b": view(120)}},
+        {"a": "near", "b": "far"},
+        ON,
+        reader=lambda path, samples: [(s, None) for s in samples],
+        runtime=lambda _: lambda frame, box: joints,
+        model_loader=lambda: model,
+    )
+    shot = result["shots"][0]
+    info = shot["provenance"][KEY]
+    assert shot["stroke_type"] == label
+    assert info["backhand_probability"] == pytest.approx(probability, abs=1e-3)
+    assert info["near_backhand_probability"] == 0.97
+    assert info["opposite_view_id"] == ("b" if opposite != [RuntimeError] else None)
+    # 身体中心在 17.5：只翻转 x，不交换左右关节。
+    assert seen[0][0, 10, 0] == 16
+    assert seen[1][0, 10, 0] == 19
+
+
+def test_same_side_camera_is_not_mirrored():
+    model = Mock(model_version="v")
+    model.backhand_probability.return_value = 0.97
+    result = classify(
+        {"shots": [SHOT]},
+        {"views": {"a": view(), "b": view(120)}},
+        {"a": "near", "b": "same-side"},
+        ON,
+        reader=lambda path, samples: [(s, None) for s in samples],
+        runtime=lambda _: lambda frame, box: [[i, 2, 0.9] for i in range(26)],
+        model_loader=lambda: model,
+    )
+    assert result["shots"][0]["provenance"][KEY]["opposite_view_id"] is None
+    assert model.backhand_probability.call_count == 1
+
+
+def test_combine_is_symmetric_and_bounded():
+    assert combine(0.9, 0.1) == pytest.approx(0.5)
+    assert combine(0.0, 1.0) == pytest.approx(0.5)
+    assert combine(0.2, 0.7) == combine(0.7, 0.2)
 
 
 def test_preview_copy_backup_and_guard(tmp_path, monkeypatch):
