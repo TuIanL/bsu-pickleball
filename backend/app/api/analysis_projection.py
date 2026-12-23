@@ -87,8 +87,23 @@ PublicStage = create_model(
     """),
 )
 
+class PublicJointView(BaseModel):
+    """双机位结果页切换画面所需的展示字段；不含 cameraId 等来源绑定信息。"""
+
+    cameraSlot: Literal["cam_1", "cam_2"]
+    videoId: str | None = None
+    calibrationId: str | None = None
+    courtOrientation: Literal["identity", "rotate_180", "mirror_x", "mirror_y"] | None = None
+    imageWidth: int | None = None
+    imageHeight: int | None = None
+    sourceTimestampOffsetMs: float | None = None
+    sourceTimestampRate: float | None = None
+    sourceTimestampMappingStatus: Literal["available", "degraded", "unavailable"] | None = None
+
+
 PublicJob = create_model(
     "PublicJob",
+    jointViewInputs=(list[PublicJointView], []),
     stages=(list[PublicStage], ...),
     metadata=(PublicMetadata, ...),
     nodeRuns=(list[PublicNode], ...),
@@ -281,7 +296,7 @@ def public_job(job, db=None):
     status = "unknown" if not source else "upload" if source.kind == "upload" else "verified_recording"
     sid = source.sessionId if source else None
     slot = source.cameraSlot if source else None
-    payload = job.model_dump(mode="json", include=set(PublicJob.model_fields))
+    payload = job.model_dump(mode="json", include=set(PublicJob.model_fields) - {"jointViewInputs"})
     payload.update(sourceStatus=status, sourceAssetRef=_current_ref(source, db),
                    recordingSessionId=sid, cameraSlot=slot)
     payload["metadata"].update(recording_session_id=sid, camera_slot=slot,
@@ -289,4 +304,6 @@ def public_job(job, db=None):
                                videoId=source.videoId if source else None)
     if job.analysisEngine == "modular_v1":
         payload.pop("internalErrorMessage", None)
-    return PublicJob.model_validate(public_json(payload)).model_dump(mode="json")
+    # public_json 会按键名整段删除内部机位绑定，展示字段在其后按白名单单独加入。
+    views = [{key: item.get(key) for key in PublicJointView.model_fields} for item in job.jointViewInputs]
+    return PublicJob.model_validate({**public_json(payload), "jointViewInputs": views}).model_dump(mode="json")

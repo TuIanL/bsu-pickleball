@@ -313,6 +313,11 @@ def test_public_parent_with_only_joint_view_inputs(web, monkeypatch):
     assert parent["sourceStatus"] == "verified_recording"
     assert parent["sourceAssetRef"] == {"kind": "sync_recording", "sourceId": "dual"}
     assert "recordingSourceSnapshot" not in jobs.control_plane.get("parent")
+    # 结果页靠这份清单显示 A/B 切换按钮；相机绑定等内部字段不得随之公开。
+    for job in (parent, checked(client.get(URL + "/parent"))):
+        assert [(v["cameraSlot"], v["videoId"], v["calibrationId"]) for v in job["jointViewInputs"]] == [
+            ("cam_1", "recorded", "c1"), ("cam_2", "second", "c2")]
+        assert all("cameraId" not in v for v in job["jointViewInputs"])
 
     wrong = [dict(inputs[0]), dict(inputs[1], cameraId="replacement")]
     jobs.control_plane.upsert(dict(payload, jointViewInputs=wrong))
