@@ -281,6 +281,26 @@ def test_missing_video_does_not_fingerprint_current_directory(tmp_path):
     assert provenance[0].timing_sidecar_identity["path"] is None
 
 
+def test_ownership_check_never_parses_frame_timing(tmp_path, monkeypatch):
+    """任务列表逐个任务核对来源；解析几万行的逐帧时间文件会让比赛库等上十几秒。"""
+    from app.services import recording_source_service, sync_anchor_service
+
+    take, service = _service(tmp_path)
+    expected = {p.slot: (p.registered_video_id, p.camera_id) for p in service.current_provenance(take.id)}
+    monkeypatch.setattr(recording_source_service, "video_service", service.video_service)
+    monkeypatch.setattr(recording_source_service, "read_session", lambda session_id: None)
+    monkeypatch.setattr(
+        sync_anchor_service,
+        "summarize_frame_timing_sidecar",
+        lambda *args, **kwargs: pytest.fail("ownership check parsed a per-frame timing file"),
+    )
+
+    registration = recording_source_service.registration(service.db, "sync-1", take.id, ["video-a", "video-b"])
+
+    assert {slot: (video, registration.cameras[slot]) for slot, video in registration.slots.items()} == expected
+    assert expected == {"cam_1": ("video-a", "camera-a"), "cam_2": ("video-b", "camera-b")}
+
+
 def test_readonly_status_never_creates_timeline_or_migrates(tmp_path, monkeypatch):
     take, service = _service(tmp_path)
     timeline = Path(take.session_dir) / "timeline"
