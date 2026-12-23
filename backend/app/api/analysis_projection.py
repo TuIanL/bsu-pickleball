@@ -45,6 +45,8 @@ PublicNode = create_model(
 
 PublicArtifacts = create_model(
     "PublicArtifacts",
+    # 磁盘路径不公开；结果页只需知道区域可视化是否存在以及从哪里读取。
+    structured_visualization_data_url=(str | None, None),
     **_fields(AnalysisArtifacts, """
         artifact_storage_status artifact_storage_reason match_state_segmentation_url
         match_state_segmentation_status match_state_segmentation_detail tracking_overlay_url
@@ -195,8 +197,9 @@ _PRIVATE = _ARTIFACT_PRIVATE | {
 }
 # 路径可以含空格，所以匹配到行尾；但斜杠后紧跟空白是正文里的分隔符
 # （如阶段说明“双视频 / 双标定 / 同步信息检查通过”），不能当成路径吞掉后半句。
+# /reports/<类型> 是报告入口的前端路由，不是宿主路径。
 _PATH = re.compile(
-    r"""(?i:file://)[^"'<>\r\n]*|(?<![\w/])/(?!api/|assets/|static/|/|\s)[^"'<>\r\n]+"""
+    r"""(?i:file://)[^"'<>\r\n]*|(?<![\w/])/(?!api/|assets/|static/|reports/(?:movement|diagnosis|performance)(?![^"'<>\r\n])|/|\s)[^"'<>\r\n]+"""
     r"""|(?<!\w)[a-zA-Z]:[\\/][^"'<>\r\n]*|(?:\\\\|(?<![:/])//)[^"'<>\r\n]+"""
 )
 # 整条隐藏仅用于日志、运行轨迹和异常等可能含序列化内部记录的文本出口。
@@ -243,6 +246,15 @@ def _project(value, private, diagnostic):
 
 def public_json(value, *, diagnostic=False):
     return _project(value, _PRIVATE, diagnostic)
+
+
+def public_result(result):
+    payload = public_json(result.model_dump(mode="json"))
+    if result.artifacts.structured_visualization_data_path:
+        payload["artifacts"]["structured_visualization_data_url"] = (
+            f"/api/analysis/jobs/{result.job_id}/visualization-data"
+        )
+    return payload
 
 
 def public_artifact(value):

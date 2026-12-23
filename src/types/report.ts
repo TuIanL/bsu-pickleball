@@ -2010,7 +2010,7 @@ export interface AnalysisPipelineResult {
     heatmaps_url?: string;
     scatter_plots_manifest_json_path?: string;
     scatter_plots_url?: string;
-    structured_visualization_data_path?: string;
+    structured_visualization_data_url?: string | null;
     position_visualizations_status?: string;
     position_visualizations_detail?: string;
     roster_manifest_json_path?: string;

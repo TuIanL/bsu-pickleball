@@ -418,13 +418,15 @@ def test_result_envelope_redacts_nested_paths(web):
     jobs.storage.write_json(jobs.storage.output_json_path(key), dict(
         job_id=key, status="completed", generated_at=job["createdAt"], stages=[], message="file:///secret/result",
         metrics=dict(distances=[], speeds=[], kitchen_dwell=[], doubles_spacing=[], heatmap=dict(rows=1, cols=1, cells=[])),
-        artifacts=dict(result_json_path="/secret/result"),
+        artifacts=dict(result_json_path="/secret/result", structured_visualization_data_path="/secret/data.json"),
         analysis_window=dict(media_path="secret", internal_message="secret", sidecar_path="secret",
                              nested=[r"\\host\share\secret", "C:/secret", "/secret/result"],
                              recordingSourceSnapshot={"provenance": "secret"}, trustedArtifactLocation={}),
     ))
     result = checked(client.get(f"{URL}/{key}/result"))
     assert result["analysis_window"] == {"nested": ["<path>"] * 3}
+    # 只告诉网页可视化存在及读取地址，不公开磁盘路径。
+    assert result["artifacts"]["structured_visualization_data_url"] == f"/api/analysis/jobs/{key}/visualization-data"
     assert "secret" not in json.dumps(result)
 
 
@@ -436,3 +438,12 @@ def test_spaced_slash_in_text_is_not_a_path():
         assert public_json({"detail": text}) == {"detail": text}
         assert public_artifact({"detail": text}) == {"detail": text}
     assert public_artifact({"detail": "a / b /secret/x y"}) == {"detail": "a / b <path>"}
+
+
+def test_report_routes_are_not_host_paths():
+    from app.api.analysis_projection import public_json
+
+    for path in ("/reports/performance", "/reports/movement", "/reports/diagnosis"):
+        assert public_json({"path": path}) == {"path": path}
+    for path in ("/reports/secret", "/reports/performance/secret", "/reports/performance.json", "/reports/movement x"):
+        assert public_json({"path": path}) == {"path": "<path>"}
