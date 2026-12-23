@@ -34,15 +34,15 @@
 
 ### Requirement: 把握不足时不给出动作
 
-系统 SHALL 仅在正手或反手的概率不低于 0.7，且该动作已通过真实素材验收时写入 `stroke_type`，取值限定为 `forehand` 或 `backhand`。否则 `stroke_type` MUST 为空，并保留概率与原因。首版只有正手通过验收。
+系统 SHALL 仅在正手或反手的概率不低于 0.7 时写入 `stroke_type`，取值限定为 `forehand` 或 `backhand`。否则 `stroke_type` MUST 为空，并保留概率与原因。
 
 #### Scenario: 把握足够
 - **WHEN** 反手概率为 0.12
 - **THEN** `stroke_type` 为 `forehand`，状态为 `classified`
 
-#### Scenario: 反手尚未通过验收
-- **WHEN** 反手概率为 0.88，且反手尚未通过真实素材验收
-- **THEN** `stroke_type` 为空，状态为 `withheld`，原因为 `backhand_not_released`，并保留概率 0.88
+#### Scenario: 反手把握足够
+- **WHEN** 反手概率为 0.88
+- **THEN** `stroke_type` 为 `backhand`，状态为 `classified`
 
 #### Scenario: 把握不足
 - **WHEN** 反手概率为 0.47

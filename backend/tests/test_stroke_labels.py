@@ -101,10 +101,9 @@ def test_per_shot_isolation():
     events = {"status": "available", "shots": [SHOT.copy() for _ in range(4)]}
     result = classify(events, overlay(), {"a": "video"}, ON, reader=reader, runtime=runtime, model_loader=lambda: model)
     runtime.assert_called_once()
-    assert [s["stroke_type"] for s in result["shots"]] == [None, None, None, "forehand"]
+    assert [s["stroke_type"] for s in result["shots"]] == [None, None, "backhand", "forehand"]
     info = [s["provenance"][KEY] for s in result["shots"]]
-    assert [s["reason"] for s in info] == ["inference_error", "low_confidence", "backhand_not_released", None]
-    assert info[2]["backhand_probability"] == 0.7
+    assert [s["reason"] for s in info] == ["inference_error", "low_confidence", None, None]
     assert info[1]["backhand_probability"] == 0.47
     assert cli.protected(result) == cli.protected(events)
 

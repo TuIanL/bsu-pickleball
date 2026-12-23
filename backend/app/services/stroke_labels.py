@@ -14,8 +14,6 @@ import numpy as np
 from app.vision.stroke_classification.side_model import extract_side_features, load_side_model
 
 KEY = "stroke_classification"
-# 反手在真实素材上错误偏多，暂不写入结论，只保留概率；改进并验收后把 "backhand" 加回来。
-RELEASED = frozenset({"forehand"})
 OBSERVED = {"base_observed", "guided_observed", "refined_observed"}
 
 
@@ -164,14 +162,11 @@ def classify(
                     if not 0 <= p <= 1:
                         raise ValueError("Invalid probability")
                     info["backhand_probability"] = p
-                    side = "backhand" if p >= 0.5 else "forehand"
-                    if max(p, 1 - p) < 0.7:
-                        info["reason"] = "low_confidence"
-                    elif side not in RELEASED:
-                        info["reason"] = "backhand_not_released"
-                    else:
-                        shot["stroke_type"] = side
+                    if max(p, 1 - p) >= 0.7:
+                        shot["stroke_type"] = "backhand" if p >= 0.7 else "forehand"
                         info["status"] = "classified"
+                    else:
+                        info["reason"] = "low_confidence"
         except Exception:
             info.update(status="failed", reason="inference_error")
         info["elapsed_ms"] = round(1000 * (perf_counter() - started), 2)
