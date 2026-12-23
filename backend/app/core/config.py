@@ -68,6 +68,7 @@ class Settings(BaseModel):
 
     # ---- 姿态（Pose）推理 ----
     enable_model_inference: bool = False  # 是否启用模型推理（总开关）
+    enable_stroke_classification: bool = True  # 是否给已确认的击球判断正手 / 反手（仅双摄）
     enable_pose_inference: bool = False  # 是否启用姿态（关键点）推理
     rtmpose_config_path: str | None = None  # RTMPose 配置文件路径
     rtmpose_checkpoint_path: str | None = None  # RTMPose 权重文件路径
@@ -329,9 +330,16 @@ class Settings(BaseModel):
 
 @lru_cache
 def get_settings() -> Settings:
+    # @lru_cache 让本函数只在第一次被调用时真正执行，之后直接返回缓存（配置只加载一次）。
+    settings = read_settings()
+    settings.ensure_data_dirs()  # 确保各数据目录都已存在
+    return settings
+
+
+def read_settings() -> Settings:
+    """只读取配置，不创建任何目录；供只读脚本使用。"""
     # 从环境变量读取配置。约定：所有变量以 PICKLEBALL_ 开头，
     # 找不到环境变量时就用 Settings 类里写的默认值。
-    # @lru_cache 让本函数只在第一次被调用时真正执行，之后直接返回缓存（配置只加载一次）。
     cors_origins = os.getenv("PICKLEBALL_CORS_ORIGINS")
     model_dir = Path(os.getenv("PICKLEBALL_MODEL_DIR", "../models"))
 
@@ -434,6 +442,7 @@ def get_settings() -> Settings:
         detector_confidence=float(os.getenv("PICKLEBALL_DETECTOR_CONFIDENCE", "0.15")),
         detector_device=os.getenv("PICKLEBALL_DETECTOR_DEVICE") or None,
         enable_model_inference=os.getenv("PICKLEBALL_ENABLE_MODEL_INFERENCE", "false").lower() in {"1", "true", "yes"},
+        enable_stroke_classification=_env_bool(os.getenv("PICKLEBALL_ENABLE_STROKE_CLASSIFICATION", "true")),
         # 姿态推理开关：显式设了环境变量就用它；否则根据配置文件/权重是否齐全自动判断
         enable_pose_inference=_env_bool(pose_inference_env)
         if pose_inference_env is not None
@@ -726,8 +735,6 @@ def get_settings() -> Settings:
         if cors_origins
         else Settings.model_fields["cors_origins"].default_factory(),
     )
-    # 构造完成后，确保各数据目录都已存在
-    settings.ensure_data_dirs()
     return settings
 
 

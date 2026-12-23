@@ -1499,6 +1499,18 @@ def generate_and_persist_canonical_events(
             generated_at=generated_at,
             extra_metrics=_kitchen_metrics(kitchen_artifact),
         )
+        try:
+            from app.services.stroke_labels import classify, video_paths
+
+            settings = get_settings()
+            overlay = paths = None
+            if settings.enable_stroke_classification and job.analysisKind == "multiview":
+                overlay = _read_storage_artifact(storage, "fused_player_overlay_json_path", job.id)
+                paths = video_paths(job.jointViewInputs or [], settings.resolved_uploads_dir)
+            labeled = classify(events.model_dump(mode="json"), overlay, paths, settings)
+            events = ShotRallyEventsArtifact.model_validate(labeled)
+        except Exception:
+            logger.exception("Optional stroke classification failed for %s", job.id)
         storage.write_json(storage.shot_rally_events_json_path(job.id), events.model_dump(mode="json"))
         storage.write_json(storage.metric_snapshot_json_path(job.id), snapshot.model_dump(mode="json"))
         kitchen_path = _kitchen_path(storage, job.id)

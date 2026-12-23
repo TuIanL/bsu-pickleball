@@ -813,6 +813,7 @@ export function VisionPage({ jobId, onNavigate, recentJob, seekToMs, embedded, o
         <section className="grid gap-5 xl:grid-cols-[minmax(0,1.35fr)_380px]">
           <div className="grid gap-5">
             <VideoAnalysisCard
+              shots={shotRallyEvents?.shots}
               labels={analysis.videoOverlayLabels}
               ballTrajectory={ballTrajectory ?? null}
               ballTrajectoryDetail={result?.artifacts.cleaned_ball_trajectory_detail ?? result?.artifacts.ball_trajectory_detail}
@@ -972,6 +973,7 @@ export function VisionPage({ jobId, onNavigate, recentJob, seekToMs, embedded, o
       <section className="grid gap-5 xl:grid-cols-[1.35fr_0.65fr]">
         <div className="grid gap-5">
           <VideoAnalysisCard
+            shots={shotRallyEvents?.shots}
             labels={analysis.videoOverlayLabels}
             ballTrajectory={ballTrajectory ?? null}
             ballTrajectoryDetail={result?.artifacts.cleaned_ball_trajectory_detail ?? result?.artifacts.ball_trajectory_detail}

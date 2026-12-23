@@ -1,3 +1,4 @@
+import { strokeLabel } from "./strokeLabels";
 import type { CanonicalShotEvent, ShotRallyEventsArtifact } from "../types/shotRallyEvents";
 import { formatPlayerId, playerColor } from "../utils/analysisHelpers";
 
@@ -41,6 +42,7 @@ export interface RallyShotTimelineEvent {
   canSeek: boolean;
   pathDistanceFt: number | null;
   shotType: string | null;
+  strokeLabel: string | null;
   strokeType: string | null;
   result: string | null;
   errorType: string | null;
@@ -139,6 +141,7 @@ function toTimelineEvent(shot: CanonicalShotEvent): RallyShotTimelineEvent {
       ? shot.trajectory.path_distance_ft
       : null,
     shotType: shot.shot_type ?? null,
+    strokeLabel: stage === "serve" ? null : strokeLabel(shot),
     strokeType: shot.stroke_type ?? null,
     result: shot.result ?? null,
     errorType: shot.error_type ?? null,

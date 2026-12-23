@@ -1,69 +1,89 @@
 ## ADDED Requirements
 
-### Requirement: 姿态输入的尺度归一
+### Requirement: 只对已确认的回合内击球分类
 
-系统 SHALL 在提取动作分类特征前，把每名球员的关键点坐标按其自身人体框高度缩放到训练参考尺度（默认 254 px），使带像素量纲的特征回到训练分布。缩放 SHALL 以窗口内人体框高度的中位数为基准，且缩放因子 SHALL 记录在产物中。
+系统 SHALL 只对归属已确认、具有击球人、触球时刻和所属回合的非发球击球判断正手或反手。系统 MUST NOT 为了分类而新增击球事件，或修改击球时刻与击球人。
 
-#### Scenario: 正常尺度的球员
-- **WHEN** 某球员在窗口内的框高中位数为 216 px
-- **THEN** 系统以其坐标乘以约 1.176 后再提取特征，并在产物中记录 `scale_factor = 1.176` 与 `bbox_height_median_px = 216`
+#### Scenario: 已确认的回合内击球
+- **WHEN** 一次非发球击球的归属为 `confirmed`，且有击球人、触球时刻和所属回合
+- **THEN** 系统对该次击球执行正手 / 反手判断
 
-#### Scenario: 缩放因子越界
-- **WHEN** 计算得到的缩放因子超出配置允许区间（默认 0.5 至 2.5）
-- **THEN** 系统 SHALL 不对该窗口输出类别，并把该窗口标记为 `insufficient_evidence` 且记录越界原因
+#### Scenario: 归属未确认
+- **WHEN** 一次击球的归属为 `ambiguous` 或 `unassigned`
+- **THEN** 系统 SHALL NOT 对其推理，`stroke_type` 保持为空
 
-#### Scenario: 姿态帧不足
-- **WHEN** 窗口内可用姿态帧比例低于配置阈值
-- **THEN** 系统 SHALL 跳过该窗口的特征提取，不产生分类结果
+#### Scenario: 发球
+- **WHEN** 一次击球的 `stage` 为 `serve`
+- **THEN** 系统 SHALL NOT 使用模型判断，`stroke_type` 保持为空
 
-### Requirement: 挥拍窗口与击球人归属
+### Requirement: 使用击球人成像更大的机位
 
-系统 SHALL 从姿态序列中识别挥拍窗口，并为每个窗口给出击球人。挥拍判定 SHALL 使用相对该球员自身速度分布的阈值，不得使用固定像素速度阈值。当多个球员在同一时间邻近范围内都满足挥拍条件时，系统 SHALL 返回并列候选并标记为不确定，不得强制只保留一人。
+系统 SHALL 在触球前 0.6 秒到触球后 0.4 秒内，只用击球人的真实观测框比较各机位，并选择框高中位数最大的一个机位提取骨架。系统 MUST NOT 使用预测或投影得到的框，也 MUST NOT 在一次判断中混用多个机位。
 
-#### Scenario: 单人挥拍
-- **WHEN** 某球员腕速峰值超过其自身速度分布分位阈值，且在该时间邻域内其他球员均未超过各自阈值
-- **THEN** 系统输出一个挥拍窗口，`hitter` 为该球员，`ownership_status` 为 `confirmed`
+#### Scenario: 两个机位都能看到击球人
+- **WHEN** 击球人在两个机位的框高中位数分别为 346 px 和 120 px
+- **THEN** 系统使用 346 px 的机位，并在来源信息中记录该机位与框高
 
-#### Scenario: 双人同时挥拍
-- **WHEN** 两名球员在同一时间邻域内都超过各自阈值且候选分差小于配置阈值
-- **THEN** 系统输出该窗口的全部候选，`ownership_status` 为 `ambiguous`，且不指定唯一 `hitter`
+#### Scenario: 击球人太小
+- **WHEN** 最大机位的框高中位数低于 150 px
+- **THEN** 系统不输出正反手，原因记为 `player_too_small`
 
-#### Scenario: 球员尺度过小
-- **WHEN** 某球员的框高中位数低于配置的最小可用高度（默认 150 px）
-- **THEN** 系统 SHALL 不对该球员输出挥拍窗口，也不对其输出类别
+#### Scenario: 可用画面不足
+- **WHEN** 所选机位在窗口内的可用帧少于 12
+- **THEN** 系统不输出正反手，原因记为 `insufficient_frames`
 
-### Requirement: 动作分类与弃判
+### Requirement: 把握不足时不给出动作
 
-系统 SHALL 对每个挥拍窗口输出动作类别、置信度与证据充分性。系统 MUST 在证据不足时输出 `unclassified`，不得把低置信度结果强行归入四个已知类别。类别取值 SHALL 限定为 `volley`、`dink`、`drop_shot`、`forehand_drive` 与 `unclassified`。
+系统 SHALL 仅在正手或反手的概率不低于 0.7 时写入 `stroke_type`，取值限定为 `forehand` 或 `backhand`。否则 `stroke_type` MUST 为空，并保留概率与原因。
 
-#### Scenario: 证据充分
-- **WHEN** 集成概率的最大值不低于弃判阈值，且折间分歧度低于分歧阈值
-- **THEN** 系统输出该最大概率对应的类别，并给出 `confidence` 与 `evidence_sufficiency`
+#### Scenario: 把握足够
+- **WHEN** 反手概率为 0.12
+- **THEN** `stroke_type` 为 `forehand`，状态为 `classified`
 
-#### Scenario: 置信度不足
-- **WHEN** 集成概率的最大值低于弃判阈值
-- **THEN** 系统输出类别 `unclassified`，保留最高概率作为 `confidence`，并把 `evidence_sufficiency` 标为不足
+#### Scenario: 反手把握足够
+- **WHEN** 反手概率为 0.88
+- **THEN** `stroke_type` 为 `backhand`，状态为 `classified`
 
-#### Scenario: 折间分歧过大
-- **WHEN** 三个折模型给出的类别不完全一致且分歧度高于配置阈值
-- **THEN** 系统输出 `unclassified`，并在产物中记录各折的类别分布
+#### Scenario: 把握不足
+- **WHEN** 反手概率为 0.47
+- **THEN** `stroke_type` 为空，状态为 `withheld`，原因为 `low_confidence`，并保留概率 0.47
 
-### Requirement: 分类产物与读取接口
+### Requirement: 结果可追溯且失败不影响分析
 
-系统 SHALL 为已完成的分析任务提供动作分类的触发与读取接口，并把结果写入该任务的产物目录。产物 MUST 包含推理配置指纹（`model_version`、`scale_reference_px`、`window_policy`、`abstain_threshold`），使任一次输出可追溯。接口 SHALL 在功能门控关闭时拒绝触发。
+系统 SHALL 在击球事件的来源信息中记录状态、原因、模型版本、机位、框高、帧数与概率，且 MUST NOT 记录本机绝对路径。分类失败、停用或运行环境缺失时，系统 SHALL 照常生成其余击球与回合数据。
 
-#### Scenario: 触发后读取
-- **WHEN** 客户端对某个已完成的分析任务发起动作分类请求
-- **THEN** 系统在产物目录写入 `action_classification.json`，并可通过 GET 接口读取同一份内容
+#### Scenario: 骨架运行环境缺失
+- **WHEN** RTMPose 配置或依赖不可用
+- **THEN** 击球事件产物照常写出且状态不变，所有 `stroke_type` 为空，产物级来源信息说明跳过原因
 
-#### Scenario: 重复触发
-- **WHEN** 同一任务在相同推理配置下被重复请求
-- **THEN** 系统 SHALL 复用已有产物，不重复计算，且返回相同内容
+#### Scenario: 单次击球推理失败
+- **WHEN** 某一次击球推理抛出异常
+- **THEN** 该次状态记为 `failed`，其余击球继续处理
 
-#### Scenario: 门控关闭
-- **WHEN** 动作分类功能门控处于关闭状态
-- **THEN** 触发接口返回明确的功能未启用错误，不写入任何产物
+### Requirement: 在击球人身上显示动作标签
 
-#### Scenario: 姿态产物缺失
-- **WHEN** 目标任务没有可用的 `pose_overlay.json`
-- **THEN** 系统返回明确的不可用状态，不生成空产物
+视频分析画面 SHALL 在触球前 0.2 秒到触球后 0.8 秒，在击球人的人体框上方显示发球、正手或反手。标签 SHALL 在只显示骨架时同样可见，并可由用户单独关闭。没有结论的击球 MUST NOT 显示动作标签。
+
+#### Scenario: 正手击球
+- **WHEN** 播放到一次 `stroke_type` 为 `forehand` 的击球触球时刻，且该球员当前有人体框
+- **THEN** 该球员上方显示"正手"，其他球员不显示
+
+#### Scenario: 已确认的发球
+- **WHEN** 播放到一次归属已确认且 `stage` 为 `serve` 的击球
+- **THEN** 发球球员上方显示"发球"
+
+#### Scenario: 没有结论
+- **WHEN** 一次非发球击球的 `stroke_type` 为空
+- **THEN** 画面不显示动作标签，也不显示错误提示
+
+### Requirement: 已有任务可以安全补算
+
+系统 SHALL 提供对已完成双摄任务补算动作标签的命令。该命令默认 MUST NOT 写入任何文件；正式写入前 SHALL 备份原产物，且只改变动作类型与来源信息。
+
+#### Scenario: 默认预览
+- **WHEN** 不带写入参数运行补算命令
+- **THEN** 命令输出每次击球的判断结果，任务目录不发生变化
+
+#### Scenario: 正式写入
+- **WHEN** 带写入参数运行补算命令
+- **THEN** 命令先备份原击球事件产物，再写入标签，其余字段与原产物一致

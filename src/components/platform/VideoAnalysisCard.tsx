@@ -1,4 +1,5 @@
-import { Bone, Box, CircleDot, CirclePause, Diamond, FastForward, Map, Maximize2, Minimize2, Pause, Play, Route, Ruler, Volume2, VolumeX } from "lucide-react";
+import { strokeLabels, type StrokeShot } from "../../services/strokeLabels";
+import { Bone, Box, Tag, CircleDot, CirclePause, Diamond, FastForward, Map, Maximize2, Minimize2, Pause, Play, Route, Ruler, Volume2, VolumeX } from "lucide-react";
 import React, { useEffect, useMemo, useRef, useState, type CSSProperties, type ChangeEvent } from "react";
 import { useOverlayPlayback } from "../../hooks/useOverlayPlayback";
 import type {
@@ -71,6 +72,7 @@ interface VideoAnalysisCardProps {
   poseOverlayLoadState?: OverlayLoadState;
   poseOverlayStatus?: string;
   poseOverlay?: PoseOverlayArtifact | null;
+  shots?: readonly StrokeShot[];
   serveEvents?: ServeEventsArtifact | null;
   serveEventsDetail?: string;
   serveEventsLoadState?: OverlayLoadState;
@@ -146,6 +148,7 @@ export function VideoAnalysisCard({
   poseOverlayLoadState = "idle",
   poseOverlayStatus,
   poseOverlay,
+  shots,
   serveEvents,
   serveEventsDetail,
   serveEventsLoadState = "idle",
@@ -197,6 +200,7 @@ export function VideoAnalysisCard({
           poseOverlayDetail={poseOverlayDetail}
           poseOverlayLoadState={poseOverlayLoadState}
           poseOverlayStatus={poseOverlayStatus}
+          shots={shots}
           serveEvents={serveEvents}
           serveEventsDetail={serveEventsDetail}
           serveEventsLoadState={serveEventsLoadState}
@@ -409,6 +413,7 @@ function RealVideoOverlay({
   poseOverlayDetail,
   poseOverlayLoadState = "idle",
   poseOverlayStatus,
+  shots,
   serveEvents,
   serveEventsDetail,
   serveEventsLoadState = "idle",
@@ -453,6 +458,7 @@ function RealVideoOverlay({
   poseOverlayDetail?: string;
   poseOverlayLoadState?: OverlayLoadState;
   poseOverlayStatus?: string;
+  shots?: readonly StrokeShot[];
   serveEvents?: ServeEventsArtifact | null;
   serveEventsDetail?: string;
   serveEventsLoadState?: OverlayLoadState;
@@ -507,6 +513,7 @@ function RealVideoOverlay({
   const [isMuted, setIsMuted] = useState(true);
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [naturalSize, setNaturalSize] = useState({ width: 1920, height: 1080 });
+  const [showStrokes, setShowStrokes] = useState(true);
   const [showBoxes, setShowBoxes] = useState(true);
   const [showSkeleton, setShowSkeleton] = useState(true);
   const [showBallPoint, setShowBallPoint] = useState(true);
@@ -528,6 +535,7 @@ function RealVideoOverlay({
   // Media currentTime is quantized by the browser. Round to milliseconds so a
   // mapped 29.999999s does not hide the first 30s frame or select the old shard.
   const canonicalTime = Math.round(sourceTimeToCanonicalTimeMs(currentTime * 1000, displayTimeMapping)) / 1000;
+  const activeStrokes = useMemo(() => strokeLabels(shots ?? [], canonicalTime), [shots, canonicalTime]);
   const canonicalToSourceSeconds = React.useCallback(
     (value: number) => canonicalTimeToSourceTimeMs(value * 1000, { offsetMs: mappingOffsetSeconds * 1000, rate: mappingRate }) / 1000,
     [mappingOffsetSeconds, mappingRate],
@@ -1104,6 +1112,25 @@ function RealVideoOverlay({
           );
         })}
 
+        {showStrokes && useFusedOverlay && !fusedRenderFrame?.inGap &&
+          fusedRenderFrame?.frame?.players?.map((player) => {
+            const label = activeStrokes.get(player.player_id);
+            if (!label || !player.bbox || playerGeometry(player) !== "box") return null;
+            const [left, top, right, bottom] = player.bbox;
+            const font = Math.max(16, source.width * 0.017);
+            const x = Math.max(font * 1.5, Math.min(source.width - font * 1.5, (left + right) / 2));
+            // 上方留给身份文字；远端球员贴着画面顶边时改放脚下，避免盖住人。
+            const above = top - font * 2.1;
+            const y = above >= font ? above : Math.min(source.height - font, bottom + font);
+            return (
+              <g key={player.player_id} pointerEvents="none">
+                <rect x={x - font * 1.4} y={y - font * 0.75} width={font * 2.8} height={font * 1.5}
+                  rx={font * 0.35} fill="#D9FF3F" />
+                <text x={x} y={y} fontSize={font} fontWeight="800" fill="#101820"
+                  textAnchor="middle" dominantBaseline="central">{label}</text>
+              </g>
+            );
+          })}
         {showSkeleton && poseRenderFrame?.frame?.subjects.map((subject) => (
           <g
             key={`${subject.track_id}-${subject.bbox.join("-")}`}
@@ -1271,6 +1298,15 @@ function RealVideoOverlay({
             onClick={() => setShowSkeleton((value) => !value)}
             tone="blue"
             unavailableReason={poseDetail}
+          />
+          <OverlayToggle
+            active={showStrokes}
+            available={useFusedOverlay && Boolean(shots?.length)}
+            icon={<Tag size={15} aria-hidden="true" />}
+            label="动作标签"
+            onClick={() => setShowStrokes((value) => !value)}
+            tone="lime"
+            unavailableReason="暂无动作标签"
           />
           <OverlayToggle
             active={showBallPoint}
@@ -1908,6 +1944,11 @@ function hueWithAlpha(hex: string, alpha: number): string {
   return `rgba(${(n >> 16) & 255}, ${(n >> 8) & 255}, ${n & 255}, ${alpha})`;
 }
 
+function playerGeometry(entity: FusedPlayerOverlayEntity) {
+  return resolveDisplayGeometry(resolveEffectiveDisplayState(entity))
+    ?? (entity.evidence_type === "predicted_only" ? "point" : entity.bbox ? "box" : "point");
+}
+
 function FusedPlayerBox({
   entity,
   source,
@@ -1922,8 +1963,7 @@ function FusedPlayerBox({
   const hue = resolvePlayerIdentityHue(entity.player_id);
   const pres = resolveEvidencePresentation(entity.evidence_type);
   const effectiveState = resolveEffectiveDisplayState(entity);
-  const geometry = resolveDisplayGeometry(effectiveState)
-    ?? (entity.evidence_type === "predicted_only" ? "point" : entity.bbox ? "box" : "point");
+  const geometry = playerGeometry(entity);
   const baseOpacity = inGap ? 0 : pres.opacity;
   const label = entity.label ?? entity.player_id;
 
