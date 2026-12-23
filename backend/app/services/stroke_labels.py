@@ -165,6 +165,7 @@ def classify(
             "near_backhand_probability": None,
             "opposite_view_id": None,
             "opposite_backhand_probability": None,
+            "opposite_reason": None,
         }
         try:
             if model is None:
@@ -205,6 +206,7 @@ def classify(
                                 continue
                             opposite = probability(model, mirror_horizontally(points), times)
                         except Exception:
+                            info["opposite_reason"] = "inference_error"
                             continue
                         info.update(opposite_view_id=other, opposite_backhand_probability=opposite)
                         p = combine(p, opposite)

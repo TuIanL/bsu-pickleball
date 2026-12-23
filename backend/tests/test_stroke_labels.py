@@ -133,6 +133,7 @@ def test_opposite_camera_is_mirrored_and_combined(opposite, label, probability, 
     assert info["backhand_probability"] == pytest.approx(probability, abs=1e-3)
     assert info["near_backhand_probability"] == 0.97
     assert info["opposite_view_id"] == ("b" if opposite != [RuntimeError] else None)
+    assert info["opposite_reason"] == ("inference_error" if opposite == [RuntimeError] else None)
     # 身体中心在 17.5：只翻转 x，不交换左右关节。
     assert seen[0][0, 10, 0] == 16
     assert seen[1][0, 10, 0] == 19
