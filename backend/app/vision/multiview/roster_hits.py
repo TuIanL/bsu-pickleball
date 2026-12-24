@@ -116,6 +116,9 @@ def attribute(ball, samples, entries):
                     closest[gid] = (dt, s)
         xy = _nearest(court, ts, 0.06)
         balls = {v: point for v in images if v != view and (point := _nearest(images[v], ts, 0.034))}
+        # The published path skips frames the tracker had not locked yet.
+        for v, point in (diag.get("image_xy_by_view") or {}).items():
+            balls.setdefault(v, point)
         if view and hit.get("image_xy"):
             balls[view] = hit["image_xy"]
         scores = []

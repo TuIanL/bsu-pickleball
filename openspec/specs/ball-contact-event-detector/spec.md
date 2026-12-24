@@ -2,7 +2,9 @@
 
 ## Purpose
 定义启发式击球候选检测（raw hit candidate）与事件仲裁的两阶段职责：`BallContactEventDetector` 只负责球运动突变检测，`BallEventResolver.prefilter` 成为弹地抑制的唯一权威，`finalize` 结合球员归属输出最终事件。suppressed/rejected 候选不进入正式事件列表。
+
 ## Requirements
+
 ### Requirement: 启发式击球候选检测
 系统 SHALL 提供基于轨迹运动特征而非姿态关键点的启发式击球候选检测器，输出原始候选事件状态。检测器 SHALL 只负责球运动突变检测，不读取 `bounce_events`，不执行弹地抑制。
 
@@ -48,9 +50,14 @@
 系统 SHALL 通过 `BallEventResolver` 两阶段仲裁解决击球候选与弹地候选的冲突：`prefilter` 为弹地抑制唯一权威，`finalize` 结合球员归属输出最终事件。弹地抑制 SHALL 使用有符号非对称时间窗口。
 
 #### Scenario: 高可信弹地存在时抑制击球
-- **WHEN** 候选时间与已确认 bounce 的有符号时间差位于非对称窗口内（bounce 前 0.07 秒内或 bounce 后 0.10 秒内），且 bounce 置信度达标
+- **WHEN** 弹地由单机位规则判定，候选时间与已确认 bounce 的有符号时间差位于非对称窗口内（bounce 前 0.07 秒内或 bounce 后 0.10 秒内），且 bounce 置信度达标
 - **THEN** prefilter SHALL 标记该候选为 `suppressed`
 - **AND** 该候选 SHALL 只进入 diagnostics，MUST NOT 生成正式边界事件
+
+#### Scenario: 双机位落地判定的抑制窗口
+- **WHEN** 落地由双机位规则判定
+- **THEN** 抑制窗口 SHALL 为 bounce 前 0.08 秒、bounce 后 0.045 秒，且不再要求 bounce 置信度
+- **AND** 任一机位确认的 bounce SHALL 抑制两个机位的击球候选
 
 #### Scenario: bounce 后超出容差的候选放行
 - **WHEN** 候选时间晚于 bounce 超过配置的 after 容差（如 +0.12 秒）
