@@ -38,16 +38,17 @@ from app.vision.pickleball_game_analysis.ball_contact_event_detector import (
     BallContactEventDetector,
     ContactDetectorConfig,
 )
-from app.vision.pickleball_game_analysis.ball_event_resolver import BallEventResolver
+from app.vision.pickleball_game_analysis.ball_event_resolver import BallEventResolver, ResolverConfig
 from app.vision.pickleball_game_analysis.ball_flight_segmenter import BallFlightSegmenter
 from app.vision.pickleball_game_analysis.ball_shot_assembler import BallShotAssembler
+from app.vision.multiview.ball_stereo.ground_bounce_detector import DETECTION_METHOD, GroundBounceDetector
 from app.vision.pickleball_game_analysis.bounce_detector import BounceDetector, BounceDetectorConfig
 from app.vision.pickleball_game_analysis.reconstruction_schemas import (
     ReconstructionConfig,
     TrajectoryEvent,
     event_to_payload,
 )
-from app.vision.pickleball_game_analysis.schemas import BallFrameSample, TrajectoryPoint
+from app.vision.pickleball_game_analysis.schemas import BallFrameSample, BounceEvent, TrajectoryPoint
 from app.vision.pickleball_game_analysis.ball_semantic_search_policy import (
     BallBoundaryAction,
     BallSearchPolicy,
@@ -108,6 +109,15 @@ def _ensure_unique_event_ids(events: list[TrajectoryEvent]) -> list[TrajectoryEv
         seen.add(event_id)
         output.append(event)
     return output
+
+
+# 新落地判定的时间误差在一帧左右，落地后的抑制窗口可以收窄，反弹后 0.06 秒就击球的情况才不会被误删；
+# 落地前 0.08 秒内不可能有真正的击球，窗口保持宽。
+GROUND_BOUNCE_RESOLVER = ResolverConfig(
+    bounce_suppress_before_sec=0.08,
+    bounce_suppress_after_sec=0.045,
+    bounce_suppress_confidence=0.0,
+)
 
 
 class CanonicalBallStereoProcessor:
@@ -755,6 +765,8 @@ class CanonicalBallStereoProcessor:
         """按视角检测事件，再在 canonical 时间上确定性去重。"""
         all_events: list[TrajectoryEvent] = []
         diagnostics: dict[str, Any] = {"views": {}}
+        bounces_by_view = self._detect_ground_bounces()
+        diagnostics["bounce_method"] = DETECTION_METHOD if bounces_by_view is not None else "trajectory_lag20"
         for view_id, points in self.trajectory_points_by_view.items():
             contact_detector = BallContactEventDetector(
                 ContactDetectorConfig(
@@ -764,9 +776,15 @@ class CanonicalBallStereoProcessor:
                 )
             )
             hit_candidates = contact_detector.detect(points, fps=self.effective_fps, frame_stride=1)
-            bounce_events = BounceDetector(BounceDetectorConfig(fps=self.effective_fps)).detect(points)
-            resolver = BallEventResolver()
-            candidates = resolver.prefilter(hit_candidates, bounce_events, fps=self.effective_fps)
+            if bounces_by_view is None:
+                bounce_events = BounceDetector(BounceDetectorConfig(fps=self.effective_fps)).detect(points)
+                known_bounces = bounce_events
+            else:
+                bounce_events = bounces_by_view.get(view_id, [])
+                # 落地是同一个物理事件：任一机位确认后，两个机位的击球候选都要避开它。
+                known_bounces = [bounce for bounces in bounces_by_view.values() for bounce in bounces]
+            resolver = BallEventResolver(GROUND_BOUNCE_RESOLVER if bounces_by_view is not None else None)
+            candidates = resolver.prefilter(hit_candidates, known_bounces, fps=self.effective_fps)
             attributions = {}
             # Roster ownership is resolved after deduplication and final F1 publication.
             events = resolver.finalize(candidates, bounce_events, attributions=attributions)
@@ -775,18 +793,14 @@ class CanonicalBallStereoProcessor:
                 # A bounce is a ground event: its image point can use the
                 # calibrated ground homography even when 3-D height is unavailable.
                 # Airborne hits must never receive this ground projection.
-                runtime = self.runtimes.get(view_id)
-                homography = getattr(runtime, "homography", None)
-                if event.event_type.value == "bounce" and event.image_xy is not None and homography is not None:
-                    point = np.asarray(homography, dtype=float) @ np.array([*event.image_xy, 1.0])
-                    if np.isfinite(point).all() and abs(point[2]) > 1e-9:
-                        x, y = (point[:2] / point[2]).tolist()
-                        if getattr(getattr(runtime, "view_input", None), "court_orientation", None) == "rotate_180":
-                            x, y = 20.0 - x, 44.0 - y
-                        events[event_index] = replace(
-                            event, court_xy=(x, y),
-                            diagnostics={**event.diagnostics, "court_coordinate_source": "calibrated_ground_homography"},
-                        )
+                if event.event_type.value != "bounce" or event.court_xy is not None or event.image_xy is None:
+                    continue
+                court_xy = self._ground_court_xy(view_id, event.image_xy)
+                if court_xy is not None:
+                    events[event_index] = replace(
+                        event, court_xy=court_xy,
+                        diagnostics={**event.diagnostics, "court_coordinate_source": "calibrated_ground_homography"},
+                    )
             all_events.extend(events)
             diagnostics["views"][view_id] = {
                 "hit_candidates": len(hit_candidates),
@@ -814,6 +828,66 @@ class CanonicalBallStereoProcessor:
         merged = _ensure_unique_event_ids(merged)
         diagnostics["merged_event_count"] = len(merged)
         return merged, diagnostics
+
+    def _ground_court_xy(self, view_id: str, image_xy: tuple[float, float]) -> tuple[float, float] | None:
+        """把地面上的图像点换成 canonical 球场坐标；只能用于落地点。"""
+        runtime = self.runtimes.get(view_id)
+        homography = getattr(runtime, "homography", None)
+        if homography is None:
+            return None
+        point = np.asarray(homography, dtype=float) @ np.array([*image_xy, 1.0])
+        if not np.isfinite(point).all() or abs(point[2]) <= 1e-9:
+            return None
+        x, y = (point[:2] / point[2]).tolist()
+        if getattr(getattr(runtime, "view_input", None), "court_orientation", None) == "rotate_180":
+            x, y = 20.0 - x, 44.0 - y
+        return (x, y)
+
+    def _detect_ground_bounces(self) -> dict[str, list[BounceEvent]] | None:
+        """用两个机位一起找落地，按球更大的机位归类；缺可用标定时返回 None，沿用旧规则。"""
+        homographies = {
+            view_id: getattr(self.runtimes.get(view_id), "homography", None)
+            for view_id in self.trajectory_points_by_view
+        }
+        if any(homography is None for homography in homographies.values()):
+            return None
+        try:
+            bounces = GroundBounceDetector().detect(self.trajectory_points_by_view, homographies)
+        except (ValueError, np.linalg.LinAlgError):
+            return None
+
+        by_view: dict[str, list[BounceEvent]] = {view_id: [] for view_id in self.trajectory_points_by_view}
+        for index, bounce in enumerate(bounces):
+            court_points = [
+                court_xy
+                for view_id, image_xy in bounce.image_xy_by_view.items()
+                if (court_xy := self._ground_court_xy(view_id, image_xy)) is not None
+            ]
+            # 球心离地有半个球高，两个机位的误差方向相反，取平均可以抵消。
+            court_xy = tuple(np.mean(court_points, axis=0).tolist()) if court_points else None
+            nearest = min(
+                self.trajectory_points_by_view[bounce.view_id],
+                key=lambda point: abs(point.timestamp_sec - bounce.timestamp_sec),
+            )
+            by_view[bounce.view_id].append(
+                BounceEvent(
+                    event_id=f"bounce-{index + 1}",
+                    frame_index=nearest.frame_index,
+                    timestamp_sec=nearest.timestamp_sec,
+                    image_xy=bounce.image_xy_by_view[bounce.view_id],
+                    court_xy=court_xy,
+                    confidence=bounce.confidence,
+                    detection_method=DETECTION_METHOD,
+                    diagnostics={
+                        **bounce.diagnostics,
+                        "refined_timestamp_sec": round(bounce.timestamp_sec, 6),
+                        "court_coordinate_source": (
+                            "dual_view_ground_average" if len(court_points) > 1 else "calibrated_ground_homography"
+                        ),
+                    },
+                )
+            )
+        return by_view
 
     def _canonical_points(self) -> list[TrajectoryPoint]:
         """切段时间轴优先使用参考视角，缺失 tick 才借用副视角。"""
