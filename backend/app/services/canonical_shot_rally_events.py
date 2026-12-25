@@ -501,6 +501,7 @@ def _build_shot(
     sample_times = [value for value in sample_times if value is not None]
     source_event_id = first.get("start_event_id")
     source_event = raw_events.get(str(source_event_id)) if source_event_id else None
+    volley = ((source_event or {}).get("diagnostics") or {}).get("volley")
     contact_ms = _timestamp_ms((source_event or {}).get("timestamp_sec"))
     start_ms = min(sample_times) if sample_times else contact_ms or 0
     end_ms = max(sample_times) if sample_times else contact_ms or start_ms
@@ -575,6 +576,7 @@ def _build_shot(
         ownership_source=((source_event or {}).get("diagnostics") or {}).get("identity_source")
         or ("ball_hit_player_attributor" if ownership_status != "not_applicable" else None),
         stage=None,
+        is_volley=volley.get("is_volley") if volley else None,
         quality=quality,
         trajectory=trajectory,
         spatial=spatial,
@@ -586,6 +588,7 @@ def _build_shot(
             "shot_assembly": "BallShotAssembler",
             "ownership_authority": ((source_event or {}).get("diagnostics") or {}).get("identity_source","BallHitPlayerAttributor"),
             "ownership_reason": ((source_event or {}).get("diagnostics") or {}).get("ownership_reason"),
+            **({"volley_detection": volley} if volley else {}),
         },
         diagnostics=diagnostic,
     )
@@ -769,7 +772,11 @@ def build_shot_rally_events(
         ordinal = next(index for index, item in enumerate(ordered, start=1) if item.shot_id == shot.shot_id)
         start_event_type = raw_events.get(shot.source_event_id or "", {}).get("event_type")
         stage = _stage(ordinal, start_event_type)
-        updated_shots.append(shot.model_copy(update={"ordinal_in_rally": ordinal, "stage": stage, "shot_type": stage}))
+        update: dict[str, Any] = {"ordinal_in_rally": ordinal, "stage": stage, "shot_type": stage}
+        if stage == "serve":
+            # 发球没有来球，谈不上截击。
+            update["is_volley"] = None
+        updated_shots.append(shot.model_copy(update=update))
     shots = sorted(updated_shots, key=lambda shot: (shot.start_ms, shot.shot_id))
 
     rally_events: list[RallyEvent] = []

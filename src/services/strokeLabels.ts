@@ -1,14 +1,14 @@
 import type { CanonicalShotEvent } from "../types/shotRallyEvents";
 
 export type StrokeShot = Pick<CanonicalShotEvent,
-  "contact_ms" | "hitter_player_id" | "ownership_status" | "stage" | "stroke_type">;
+  "contact_ms" | "hitter_player_id" | "ownership_status" | "stage" | "stroke_type" | "is_volley">;
 
 export function strokeLabel(shot: StrokeShot) {
   if (shot.ownership_status !== "confirmed" || !shot.hitter_player_id) return null;
   if (shot.stage === "serve") return "发球";
-  if (shot.stroke_type === "forehand") return "正手";
-  if (shot.stroke_type === "backhand") return "反手";
-  return null;
+  const side = shot.stroke_type === "forehand" ? "正手" : shot.stroke_type === "backhand" ? "反手" : "";
+  // 只有确认球没落地才写截击；左右手判断不出时单独显示截击。
+  return `${side}${shot.is_volley ? "截击" : ""}` || null;
 }
 
 export function strokeLabels(shots: readonly StrokeShot[], canonicalSeconds: number) {
@@ -39,6 +39,9 @@ export type LabelBox = readonly number[];
 const overlapArea = (a: LabelBox, b: LabelBox) =>
   Math.max(0, Math.min(a[2], b[2]) - Math.max(a[0], b[0])) * Math.max(0, Math.min(a[3], b[3]) - Math.max(a[1], b[1]));
 
+/** 标签半宽，随字数变化。 */
+export const strokeLabelHalfWidth = (label: string, font: number) => font * (label.length / 2 + 0.4);
+
 /**
  * 标签中心点。默认在头顶；头顶放不下（远端球员贴着画面顶边）时改放身侧。
  * 头顶放得下就不挪，否则球员一移动标签会来回跳。
@@ -46,11 +49,13 @@ const overlapArea = (a: LabelBox, b: LabelBox) =>
  */
 export function strokeLabelPosition(
   box: LabelBox, others: readonly LabelBox[], source: { width: number; height: number }, font: number,
+  label: string,
 ) {
-  const halfWidth = font * 1.4;
+  const halfWidth = strokeLabelHalfWidth(label, font);
+  const edge = halfWidth + font * 0.1;
   const halfHeight = font * 0.75;
   const [left, top, right, bottom] = box;
-  const clampX = (x: number) => Math.max(font * 1.5, Math.min(source.width - font * 1.5, x));
+  const clampX = (x: number) => Math.max(edge, Math.min(source.width - edge, x));
   const center = clampX((left + right) / 2);
   // 头顶与标签之间留给身份文字。
   const above = top - font * 2.1;

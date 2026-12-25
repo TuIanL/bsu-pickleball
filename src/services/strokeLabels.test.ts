@@ -25,6 +25,17 @@ it("omits unknown strokes, missing contacts and unconfirmed serves", () => {
   ], 1).size).toBe(0);
 });
 
+it("adds 截击 only when the ball is known not to have landed", () => {
+  const label = (extra: Partial<StrokeShot>) => strokeLabels([{ ...shot, ...extra }], 1).get("P1");
+  expect(label({ is_volley: true })).toBe("正手截击");
+  expect(label({ is_volley: true, stroke_type: "backhand" })).toBe("反手截击");
+  expect(label({ is_volley: true, stroke_type: null })).toBe("截击");
+  expect(label({ is_volley: false })).toBe("正手");
+  expect(label({ is_volley: null })).toBe("正手");
+  expect(label({ is_volley: true, stage: "serve" })).toBe("发球");
+  expect(label({ is_volley: true, ownership_status: "ambiguous" })).toBeUndefined();
+});
+
 it("clears the previous label once an undecided shot starts", () => {
   const shots: StrokeShot[] = [shot, { ...shot, contact_ms: 1500, stroke_type: null }];
   for (const order of [shots, [...shots].reverse()]) {
@@ -38,29 +49,35 @@ describe("strokeLabelPosition", () => {
   const font = 32;
 
   it("stays above the head when there is room", () => {
-    expect(strokeLabelPosition([800, 400, 900, 700], [], source, font)).toEqual({ x: 850, y: 400 - font * 2.1 });
+    expect(strokeLabelPosition([800, 400, 900, 700], [], source, font, "正手")).toEqual({ x: 850, y: 400 - font * 2.1 });
   });
 
   it("goes beside a far player, toward the middle of the picture, not onto a near player's head", () => {
     // 84.47 秒 A 机位：远端 2 号在右上角，近端 4 号的头就在 2 号脚下。
     const nearPlayer: LabelBox = [1290, 190, 1410, 375];
-    const { x, y } = strokeLabelPosition([1310, 25, 1370, 135], [nearPlayer], source, font);
+    const { x, y } = strokeLabelPosition([1310, 25, 1370, 135], [nearPlayer], source, font, "正手");
     expect(x + font * 1.4).toBeLessThan(1310);
     expect(y).toBeLessThan(135);
-    expect(strokeLabelPosition([500, 25, 560, 135], [], source, font).x).toBeGreaterThan(560);
+    expect(strokeLabelPosition([500, 25, 560, 135], [], source, font, "正手").x).toBeGreaterThan(560);
   });
 
   it("tries the other side, then the feet, when neighbours are in the way", () => {
     const far: LabelBox = [900, 25, 950, 135];
     const right: LabelBox = [960, 20, 1060, 140];
     const left: LabelBox = [790, 20, 890, 140];
-    expect(strokeLabelPosition(far, [right], source, font).x).toBeLessThan(900);
-    expect(strokeLabelPosition(far, [left, right], source, font)).toEqual({ x: 925, y: 135 + font });
+    expect(strokeLabelPosition(far, [right], source, font, "正手").x).toBeLessThan(900);
+    expect(strokeLabelPosition(far, [left, right], source, font, "正手")).toEqual({ x: 925, y: 135 + font });
   });
 
   it("keeps the label inside the picture", () => {
-    const { x, y } = strokeLabelPosition([0, 0, 30, 60], [], source, font);
+    const { x, y } = strokeLabelPosition([0, 0, 30, 60], [], source, font, "正手");
     expect(x).toBeGreaterThanOrEqual(font * 1.5);
     expect(y).toBeGreaterThanOrEqual(font);
+  });
+  it("leaves room for a four-character label", () => {
+    const player: LabelBox = [1310, 25, 1370, 135];
+    const { x } = strokeLabelPosition(player, [], source, font, "正手截击");
+    expect(x + font * 2.4).toBeLessThan(1310);
+    expect(strokeLabelPosition([0, 400, 30, 700], [], source, font, "正手截击").x).toBeGreaterThanOrEqual(font * 2.4);
   });
 });
