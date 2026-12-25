@@ -2,9 +2,7 @@
 
 ## Purpose
 定义启发式击球候选检测（raw hit candidate）与事件仲裁的两阶段职责：`BallContactEventDetector` 只负责球运动突变检测，`BallEventResolver.prefilter` 成为弹地抑制的唯一权威，`finalize` 结合球员归属输出最终事件。suppressed/rejected 候选不进入正式事件列表。
-
 ## Requirements
-
 ### Requirement: 启发式击球候选检测
 系统 SHALL 提供基于轨迹运动特征而非姿态关键点的启发式击球候选检测器，输出原始候选事件状态。检测器 SHALL 只负责球运动突变检测，不读取 `bounce_events`，不执行弹地抑制。
 
@@ -105,3 +103,44 @@
 - **WHEN** 相邻有效观测的时间差超过配置的 contact context gap
 - **THEN** detector SHALL 在缺口两侧停止构造击球候选
 - **AND** SHALL 保存基于秒的拒绝诊断
+
+### Requirement: 双机位击球判定
+双摄主链 SHALL 用两个机位的球点三角化出球沿场地长边的位置，并把该方向上的掉头判定为击球。判定 SHALL 使用只由四角标定得到的相机。系统 SHALL 在 diagnostics 的 `hit_method` 中记录所用规则。
+
+#### Scenario: 球被打回
+- **WHEN** 球沿场地长边飞来，随后反向飞离，且前后速度达到门槛
+- **THEN** 系统 SHALL 只发布一个击球
+
+#### Scenario: 落地、最高点和过网
+- **WHEN** 球只是落地、经过飞行最高点或越过球网，沿长边的方向没有改变
+- **THEN** 系统 SHALL NOT 发布击球
+
+#### Scenario: 触拍时球被挡住
+- **WHEN** 触拍前后两个机位都短暂看不到球，但缺口两侧的飞行方向相反
+- **THEN** 系统 SHALL 用两侧飞行的拟合直线推算击球时刻
+
+#### Scenario: 发球
+- **WHEN** 球在底线附近几乎不动，随后快速飞向对面
+- **THEN** 系统 SHALL 把离开的时刻发布为击球
+
+#### Scenario: 撞网和围挡反弹
+- **WHEN** 球在球网附近低速弹回，或在球场外远离底线处掉头
+- **THEN** 系统 SHALL NOT 发布击球
+
+#### Scenario: 击球附近有落地
+- **WHEN** 双机位规则确认的击球附近存在落地
+- **THEN** 系统 SHALL 同时保留击球和落地
+
+#### Scenario: 无法使用双机位规则
+- **WHEN** 任一机位缺少四角标定相机、两个机位共同看到的球点过少，或三角化误差过大
+- **THEN** 系统 SHALL 退回单机位的启发式击球候选检测和弹地抑制
+
+#### Scenario: 未锁定的球点
+- **WHEN** 跟踪器刚重新找到球、尚未锁定
+- **THEN** 这些球点 SHALL 只用于双机位击球判定
+- **AND** SHALL NOT 进入正式球路
+
+#### Scenario: 击球球员只在一个机位可见
+- **WHEN** 击球点所在机位没有跟踪到击球球员，另一个机位在触拍前后 0.12 秒内看到了球和该球员
+- **THEN** 击球归属 SHALL 使用另一个机位的球点
+

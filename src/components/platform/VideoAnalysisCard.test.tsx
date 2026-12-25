@@ -521,7 +521,7 @@ describe("VideoAnalysisCard multiview display", () => {
       players: [{
         player_id: "Player_1",
         label: "P1",
-        bbox: [x, 100, x + 80, 300],
+        bbox: [x, 120, x + 80, 300],
         footpoint: [x + 40, 300],
         evidence_type: "base_observed" as const,
         source_confidence: 0.9,
@@ -591,16 +591,20 @@ describe("VideoAnalysisCard multiview display", () => {
     expect(card.queryByText("反手")).toBeNull();
   });
 
-  it("puts the stroke label under a player at the top edge instead of covering them", () => {
+  it("puts the stroke label beside a player at the top edge instead of covering them", () => {
     const overlay = makeDualViewOverlay();
-    const player = overlay.views!.cam_1.frames[0].players.find(item => item.player_id === "Player_1")!;
-    player.bbox = [100, 10, 140, 110];
+    // 参考机位可能读顶层 frames，两处都要改。
+    for (const { frames } of [overlay, overlay.views!.cam_1]) frames[0].players[0].bbox = [100, 10, 140, 110];
     const { container } = render(<VideoAnalysisCard
       displayViewId="cam_1" fusedPlayerOverlay={overlay} fusedPlayerOverlayLoadState="available"
       labels={emptyLabels} match={match} players={emptyPlayers} timeline={emptyTimeline} videoSrc="/test.mp4"
       shots={[{ hitter_player_id: "Player_1", ownership_status: "confirmed", contact_ms: 0, stroke_type: "forehand" }]}
     />);
-    expect(Number(within(container).getByText("正手").getAttribute("y"))).toBeGreaterThan(110);
+    const label = within(container).getByText("正手");
+    const chip = label.previousElementSibling!;
+    expect(Number(chip.getAttribute("x"))).toBeGreaterThan(140);
+    expect(Number(label.getAttribute("y"))).toBeLessThan(110);
+    expect(chip.getAttribute("stroke")).toBe(resolvePlayerIdentityHue("Player_1"));
   });
 
   it("switches Player overlay and minimap together to the selected view", () => {
