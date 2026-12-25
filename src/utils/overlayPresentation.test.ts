@@ -14,6 +14,7 @@ const ALL_EVIDENCE: FusedPlayerEvidenceType[] = [
   "cross_view_projected",
   "predicted_only",
   "bootstrap_backfill",
+  "continuity_linked",
 ];
 
 function entity(overrides: Partial<FusedPlayerOverlayEntity>): FusedPlayerOverlayEntity {
@@ -55,6 +56,10 @@ describe("resolveEvidencePresentation（evidence 只表达 provenance）", () =>
     for (const ev of ["base_observed", "guided_observed", "refined_observed"] as const) {
       expect(resolveEvidencePresentation(ev).solid).toBe(true);
     }
+  });
+  it("前后接上的框与真实框外观一致，不再闪动", () => {
+    const { solid, opacity } = resolveEvidencePresentation("base_observed");
+    expect(resolveEvidencePresentation("continuity_linked")).toMatchObject({ solid, opacity });
   });
   it("cross_view/predicted 为虚线且淡化", () => {
     expect(resolveEvidencePresentation("cross_view_projected").solid).toBe(false);

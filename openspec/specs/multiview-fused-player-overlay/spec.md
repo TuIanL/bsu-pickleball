@@ -83,6 +83,30 @@ joint 模式正式视频叠加层 SHALL 以 `F0RefinementSnapshot`、accepted F1
 - **WHEN** 全部证据不足、或预测 TTL / last real observation age 超限
 - **THEN** 该帧 SHALL 不渲染该球员（`display_state` 进入 `HIDDEN`）
 
+### Requirement: 短暂断开的身份按前后连续性接上
+
+逐帧分支决策链完成后，系统 SHALL 对每个 view 做一次离线的身份连续性处理：同一 `Player_N` 在前后两端都有本 view 真实观测框、且两端位移与大小连续时，中间的帧 SHALL 以 `evidence_type=continuity_linked` 接上。本帧有说得通的未归属检测框时用该检测框（`bbox_source=continuity_detection`）；没有检测框时，断开不超过 1 秒的 MAY 由两端插值（`bbox_source=continuity_interpolated`）；断开更久的只有在检测框逐帧连续到后端时才可接上，上限 3 秒。检测框与另一名球员的预期位置分不清时 SHALL NOT 归给任何人。
+
+`continuity_linked` 仅供展示，SHALL NOT 进入姿态、动作标签、轨迹、指标或 roster。前端 SHALL 以与真实框一致的样式展示，不再每次断开都切换外观。
+
+与已具名球员重合的无名框 SHALL NOT 重复展示；全部预期球员都已在画面上时 SHALL NOT 再展示无名框；持续不足 0.5 秒的无名框 SHALL NOT 展示。
+
+#### Scenario: 具名框与无名框逐帧交替
+
+- **GIVEN** 同一个人的检测框在相邻帧间交替为 `Player_1` 与无名
+- **WHEN** 前后两端都是 `Player_1` 且位置连续
+- **THEN** 中间各帧 SHALL 显示 `Player_1` 的检测框，且不显示无名框
+
+#### Scenario: 两人靠近时分不清
+
+- **WHEN** 一个未归属检测框与两名球员的预期位置同样接近
+- **THEN** 系统 SHALL NOT 把它归给其中任何一人
+
+#### Scenario: 长时间没有检测
+
+- **WHEN** 某球员在本 view 超过 1 秒没有任何可跟随的检测框
+- **THEN** 系统 SHALL NOT 用插值补框，仍按逐帧证据展示
+
 ### Requirement: F0 origin provenance mapper
 
 Builder SHALL 通过统一的 provenance mapper `classify_f0_origin(origin)` 将 F0 detection origin 映射为展示证据类型：`base → base_observed`、`guided_roi → guided_observed`、未知 origin 按 base 兜底并记录 warning。SHALL NOT 在 builder 内直接以字符串字面量判断 origin（如 `origin == "guided"`），以防止实际命名 `guided_roi` 与判断不一致导致 guided recovery 被错误分类。

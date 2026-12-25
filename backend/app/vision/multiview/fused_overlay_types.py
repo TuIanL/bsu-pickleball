@@ -38,12 +38,15 @@ EvidenceType = Literal[
     "cross_view_projected",  # 本 view 无观测，donor 真实观测 + 投影补全
     "predicted_only",  # 双 view 无观测，短时预测兜底
     "bootstrap_backfill",  # 启动 bootstrap 窗口内 retrospective 真实观测回填（display-only）
+    "continuity_linked",  # 前后都已确认同一球员，短暂断开的几帧按连续性接上（display-only）
 ]
 
 BBoxSource = Literal[
     "last_good_bbox_reanchored",  # 最近合格真实 bbox 纯平移重建
     "view_scale_profiled",  # ViewPersonScaleProfile 透视尺度投影 bbox
     "none",  # 无历史 bbox，仅 footpoint / halo
+    "continuity_detection",  # 本帧真实检测框，身份由前后帧接上
+    "continuity_interpolated",  # 本帧没有检测框，由前后真实框插值
 ]
 
 
@@ -249,6 +252,7 @@ def validate_fused_player_overlay(payload: object) -> None:
                 "cross_view_projected",
                 "predicted_only",
                 "bootstrap_backfill",
+                "continuity_linked",
             }:
                 raise ValueError(
                     f"overlay frame {index} player {player_id!r} invalid evidence_type {evidence_type!r}"

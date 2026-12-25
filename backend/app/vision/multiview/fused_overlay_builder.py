@@ -50,6 +50,7 @@ from app.vision.multiview.overlay_display_state import (
     OverlayDisplayStateMachine,
     ViewPersonScaleProfile,
 )
+from app.vision.multiview.overlay_identity_continuity import link_identity_gaps
 
 logger = logging.getLogger(__name__)
 
@@ -84,6 +85,8 @@ def classify_f0_origin(origin: str | None) -> str:
 class OverlayBuilderConfig:
     """fused overlay builder 的可配门限（V1 默认值，visual acceptance 后校准）。"""
 
+    # 逐帧结果出来后，用前后已确认的框接上短暂断开的身份（关闭后只输出逐帧证据）
+    link_identity_gaps: bool = True
     # F0 strong observation 判定：quality（= detector confidence）>= 此值
     strong_quality_threshold: float = 0.5
     # cross_view donor view 的观测质量门限
@@ -446,6 +449,9 @@ class FusedPlayerOverlayBuilder:
                     ],
                 )
             )
+        if self.config.link_identity_gaps:
+            linked = link_identity_gaps(frames, expected_player_count=expected_player_count)
+            self.diagnostics.update({f"continuity_{name}": count for name, count in linked.items()})
         return frames
 
     @staticmethod
