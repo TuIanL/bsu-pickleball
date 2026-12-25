@@ -30,6 +30,8 @@ const EVIDENCE_PRESENTATION: Record<FusedPlayerEvidenceType, EvidencePresentatio
   cross_view_projected: { solid: false, opacity: 0.85, label: "双摄补全" },
   predicted_only: { solid: false, opacity: 0.55, label: "预测" },
   bootstrap_backfill: { solid: true, opacity: 0.85, label: "启动回填" },
+  // 与前后的真实框同样显示，否则每次短暂断开仍会闪一下
+  continuity_linked: { solid: true, opacity: 1, label: "" },
 };
 
 /** 非 canonical / non-legacy ID 的确定性 hash 调色板（避免全部落到默认灰/绿撞色）。 */

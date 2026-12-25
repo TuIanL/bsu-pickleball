@@ -457,6 +457,7 @@ def test_builder_stable_output_and_scale_profile_no_feedback():
         },
     )
     config = OverlayBuilderConfig(
+        link_identity_gaps=False,  # 本用例检查逐帧状态机
         synthetic_upgrade_confirm_ticks=3,
         scale_profile_min_total_samples=1,  # 允许少量样本建立 profile（测试用）
         scale_profile_min_samples_per_bin=1,

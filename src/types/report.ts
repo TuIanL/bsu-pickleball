@@ -1217,9 +1217,10 @@ export type FusedPlayerEvidenceType =
   | "refined_observed" // accepted F1 recovered observation
   | "cross_view_projected" // 本 view 无观测，donor 真实观测 + 投影补全
   | "predicted_only" // 双 view 无观测，短时预测兜底
-  | "bootstrap_backfill"; // 启动 bootstrap 窗口内 retrospective 真实观测回填（display-only）
+  | "bootstrap_backfill" // 启动 bootstrap 窗口内 retrospective 真实观测回填（display-only）
+  | "continuity_linked"; // 前后都已确认同一球员，短暂断开的几帧按连续性接上（display-only）
 
-export type FusedPlayerBBoxSource = "last_good_bbox_reanchored" | "view_scale_profiled" | "none";
+export type FusedPlayerBBoxSource = "last_good_bbox_reanchored" | "view_scale_profiled" | "none" | "continuity_detection" | "continuity_interpolated";
 
 export interface FusedPlayerOverlayEntity {
   player_id: string;

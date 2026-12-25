@@ -2029,7 +2029,7 @@ function FusedPlayerBox({
   const boxOpacity = baseOpacity * staleOpacity;
   const sourceLabel = isScaleProfiled
     ? " · 尺度投影"
-    : entity.evidence_type === "base_observed"
+    : entity.evidence_type === "base_observed" || entity.evidence_type === "continuity_linked"
       ? ""
       : ` · ${pres.label}`;
   return (

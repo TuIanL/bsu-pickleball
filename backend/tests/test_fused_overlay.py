@@ -205,13 +205,14 @@ def test_named_player_is_not_also_drawn_as_unconfirmed():
         anonymous_observations={("cam_1", 1): items, ("cam_1", 2): items, ("cam_2", 2): items[:1]},
     )
 
-    before, after = FusedPlayerOverlayBuilder().build(bundle=bundle)
+    per_tick = OverlayBuilderConfig(link_identity_gaps=False)
+    before, after = FusedPlayerOverlayBuilder(per_tick).build(bundle=bundle)
     assert before.players == []
     assert [item.observation_id for item in before.anonymous_observations] == ["p1", "p1-crop", "p2", "stranger"]
     assert [player.player_id for player in after.players] == ["Player_1"]
     assert [item.observation_id for item in after.anonymous_observations] == ["p2", "stranger"]
     # Without its own detection in this view, the name does not claim the unassigned one.
-    other_view = FusedPlayerOverlayBuilder().build(bundle=bundle, target_view_id="cam_2")[1]
+    other_view = FusedPlayerOverlayBuilder(per_tick).build(bundle=bundle, target_view_id="cam_2")[1]
     assert [item.observation_id for item in other_view.anonymous_observations] == ["p1"]
 
 
