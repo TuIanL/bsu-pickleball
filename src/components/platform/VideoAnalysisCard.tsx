@@ -1,4 +1,4 @@
-import { strokeLabels, type StrokeShot } from "../../services/strokeLabels";
+import { strokeLabelPosition, strokeLabels, type StrokeShot } from "../../services/strokeLabels";
 import { Bone, Box, Tag, CircleDot, CirclePause, Diamond, FastForward, Map, Maximize2, Minimize2, Pause, Play, Route, Ruler, Volume2, VolumeX } from "lucide-react";
 import React, { useEffect, useMemo, useRef, useState, type CSSProperties, type ChangeEvent } from "react";
 import { useOverlayPlayback } from "../../hooks/useOverlayPlayback";
@@ -1116,16 +1116,15 @@ function RealVideoOverlay({
           fusedRenderFrame?.frame?.players?.map((player) => {
             const label = activeStrokes.get(player.player_id);
             if (!label || !player.bbox || playerGeometry(player) !== "box") return null;
-            const [left, top, right, bottom] = player.bbox;
             const font = Math.max(16, source.width * 0.017);
-            const x = Math.max(font * 1.5, Math.min(source.width - font * 1.5, (left + right) / 2));
-            // 上方留给身份文字；远端球员贴着画面顶边时改放脚下，避免盖住人。
-            const above = top - font * 2.1;
-            const y = above >= font ? above : Math.min(source.height - font, bottom + font);
+            const others = (fusedRenderFrame.frame?.players ?? []).flatMap((other) =>
+              other !== player && other.bbox && playerGeometry(other) === "box" ? [other.bbox] : []);
+            const { x, y } = strokeLabelPosition(player.bbox, others, source, font);
             return (
               <g key={player.player_id} pointerEvents="none">
                 <rect x={x - font * 1.4} y={y - font * 0.75} width={font * 2.8} height={font * 1.5}
-                  rx={font * 0.35} fill="#D9FF3F" />
+                  rx={font * 0.35} fill="#D9FF3F" stroke={resolvePlayerIdentityHue(player.player_id)}
+                  strokeWidth={font * 0.14} />
                 <text x={x} y={y} fontSize={font} fontWeight="800" fill="#101820"
                   textAnchor="middle" dominantBaseline="central">{label}</text>
               </g>
