@@ -3,6 +3,7 @@
 训练脚本直接调用本文件的 ``extract_side_features``，所以训练与推理共用同一份特征定义；
 改动特征必须同时重训模型并升级 ``model_version``。树模型用纯 numpy 求值，运行时不依赖 xgboost。
 """
+
 from __future__ import annotations
 
 from collections.abc import Sequence
@@ -79,13 +80,35 @@ def extract_side_features(keypoints: np.ndarray, times_seconds: np.ndarray) -> n
                 nearest = int(np.argmin(np.abs(times - (times[peak] + offset / 30))))
                 values += [offset_xy[nearest, 0], offset_xy[nearest, 1]]
             values += [
-                np.nanmin(offset_xy[:, 0]), np.nanmax(offset_xy[:, 0]), np.nanmean(offset_xy[:, 0]),
-                np.nanmin(offset_xy[:, 1]), np.nanmax(offset_xy[:, 1]), np.nanmax(speed),
+                np.nanmin(offset_xy[:, 0]),
+                np.nanmax(offset_xy[:, 0]),
+                np.nanmean(offset_xy[:, 0]),
+                np.nanmin(offset_xy[:, 1]),
+                np.nanmax(offset_xy[:, 1]),
+                np.nanmax(speed),
             ]
         gap = np.linalg.norm(joint(_WRISTS[0][1]) - joint(_WRISTS[1][1]), axis=1) / unit
         shoulder_width = (joint(_SHOULDERS[0]) - joint(_SHOULDERS[1]))[:, 0] / unit
         values += [np.nanmin(gap), np.nanmean(gap), np.nanmean(shoulder_width)]
     return np.asarray(values, dtype=float)
+
+
+def faces_camera(keypoints: np.ndarray) -> bool:
+    """正对镜头时，左肩在画面里位于右肩的右侧。"""
+    keypoints = np.asarray(keypoints, dtype=float)
+    return bool(np.median(keypoints[:, _SHOULDERS[0], 0] - keypoints[:, _SHOULDERS[1], 0]) > 0)
+
+
+def mirror_horizontally(keypoints: np.ndarray) -> np.ndarray:
+    """把正对镜头的骨架左右翻转成"背对镜头"的样子，左右关节名称保持不变。
+
+    训练画面几乎都是背对镜头。对面相机看到的是正面：同一个动作在画面里左右相反，但左右手的名称没有变，
+    所以只翻转 x，不交换左右关节；翻转后才能交给同一个模型判断。
+    """
+    mirrored = np.array(keypoints, dtype=float)
+    center = mirrored[:, [*_SHOULDERS, *_HIPS], 0].mean(axis=1, keepdims=True)
+    mirrored[..., 0] = 2 * center - mirrored[..., 0]
+    return mirrored
 
 
 @dataclass(frozen=True)
