@@ -105,6 +105,15 @@ class ContactTurnDetector:
         projections: Mapping[str, object],
     ) -> list[ContactTurn] | None:
         """返回按时间排序的击球；两个机位的球点不足或标定对不上时返回 None。"""
+        track = self.track(points_by_view, projections)
+        return None if track is None else self.contacts(track)
+
+    def track(
+        self,
+        points_by_view: Mapping[str, Sequence[TrajectoryPoint]],
+        projections: Mapping[str, object],
+    ) -> np.ndarray | None:
+        """球的空中轨迹，每行为 ``(时间, x, y, 平均重投影误差, z)``；不可信时返回 None。"""
         if len(points_by_view) != 2:
             raise ValueError("contact turn detection needs exactly two views")
         track = self._triangulate(points_by_view, projections)
@@ -113,13 +122,15 @@ class ContactTurnDetector:
             or np.median(track[:, 3]) > self.config.max_median_reprojection_px
         ):
             return None
-        track = self._clean(track)
+        return self._clean(track)
+
+    def contacts(self, track: np.ndarray) -> list[ContactTurn]:
         breaks = np.where(np.diff(track[:, 0]) > self.config.max_gap_sec)[0] + 1
         return [contact for part in np.split(track, breaks) if len(part) >= 4 for contact in self._contacts(part)]
 
     @staticmethod
     def _triangulate(points_by_view, projections) -> np.ndarray:
-        """每行为 ``(时间, x, y, 平均重投影误差)``。"""
+        """每行为 ``(时间, x, y, 平均重投影误差, z)``。"""
         first, second = points_by_view
         matrices = [np.asarray(projections[view], dtype=float) for view in (first, second)]
         others = {point.frame_index: point for point in points_by_view[second] if point.image_xy is not None}
@@ -138,10 +149,10 @@ class ContactTurnDetector:
             for matrix, pixel in zip(matrices, pixels, strict=True):
                 projected = matrix @ np.append(position, 1.0)
                 errors.append(np.linalg.norm(projected[:2] / projected[2] - pixel))
-            row = (point.timestamp_sec, position[0], position[1], np.mean(errors))
+            row = (point.timestamp_sec, position[0], position[1], np.mean(errors), position[2])
             if np.isfinite(row).all():
                 rows.append(row)
-        return np.array(rows, dtype=float).reshape(-1, 4)
+        return np.array(rows, dtype=float).reshape(-1, 5)
 
     def _clean(self, track: np.ndarray) -> np.ndarray:
         cfg = self.config

@@ -223,6 +223,31 @@ def test_composer_deduplicates_segments_and_preserves_uncertainty() -> None:
     assert events.shots[0].trajectory.path_distance_ft == 6.708
 
 
+def test_composer_publishes_volleys_but_never_on_the_serve(monkeypatch) -> None:
+    monkeypatch.setattr(
+        composer,
+        "_load_rally_boundaries",
+        lambda _capture_take_id: ([{"rally_id": "rally-0001", "ordinal": 1, "start_ms": 900, "end_ms": 4500}], []),
+    )
+    payload = _payload(
+        [_segment(f"flight-{i}", f"shot-00{i}", f"hit-{i}", float(i)) for i in range(1, 5)],
+        event_times={f"hit-{i}": float(i) for i in range(1, 5)},
+    )
+    for event, is_volley in zip(payload["events"], (True, False, True, None), strict=True):
+        event["diagnostics"] = {"volley": {"is_volley": is_volley, "reason": "fixture"}}
+
+    events = composer.build_shot_rally_events(
+        job_id="job-canonical-test",
+        video_id="video-1",
+        match_format="doubles",
+        reconstructed_payload=payload,
+        capture_take_id="ct-1",
+    )
+
+    assert [shot.is_volley for shot in events.shots] == [None, False, True, None]
+    assert events.shots[2].provenance["volley_detection"]["reason"] == "fixture"
+
+
 def test_composer_uses_authoritative_rally_boundaries_and_stable_ordinals(monkeypatch) -> None:
     monkeypatch.setattr(
         composer,

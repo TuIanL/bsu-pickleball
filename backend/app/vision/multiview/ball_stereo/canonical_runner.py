@@ -11,7 +11,7 @@ from __future__ import annotations
 import math
 from bisect import bisect_left, bisect_right
 import time
-from dataclasses import dataclass, field, replace
+from dataclasses import asdict, dataclass, field, replace
 from typing import Any, Callable, Mapping
 
 import numpy as np
@@ -45,6 +45,8 @@ from app.vision.pickleball_game_analysis.ball_shot_assembler import BallShotAsse
 from app.vision.multiview.ball_stereo.contact_turn_detector import DETECTION_METHOD as CONTACT_DETECTION_METHOD
 from app.vision.multiview.ball_stereo.contact_turn_detector import ContactTurnDetector
 from app.vision.multiview.ball_stereo.ground_bounce_detector import DETECTION_METHOD, GroundBounceDetector
+from app.vision.multiview.ball_stereo.volley_detector import DETECTION_METHOD as VOLLEY_DETECTION_METHOD
+from app.vision.multiview.ball_stereo.volley_detector import VolleyDetector
 from app.vision.pickleball_game_analysis.bounce_detector import BounceDetector, BounceDetectorConfig
 from app.vision.pickleball_game_analysis.reconstruction_schemas import (
     ReconstructionConfig,
@@ -796,7 +798,7 @@ class CanonicalBallStereoProcessor:
         all_events: list[TrajectoryEvent] = []
         diagnostics: dict[str, Any] = {"views": {}}
         bounces_by_view = self._detect_ground_bounces()
-        contacts_by_view = self._detect_contacts()
+        contacts_by_view = self._detect_contacts(bounces_by_view)
         diagnostics["bounce_method"] = DETECTION_METHOD if bounces_by_view is not None else "trajectory_lag20"
         diagnostics["hit_method"] = (
             CONTACT_DETECTION_METHOD if contacts_by_view is not None else "single_view_velocity_change"
@@ -929,16 +931,35 @@ class CanonicalBallStereoProcessor:
             )
         return by_view
 
-    def _detect_contacts(self) -> dict[str, list[HitCandidate]] | None:
+    def _detect_contacts(
+        self, bounces_by_view: Mapping[str, list[BounceEvent]] | None = None
+    ) -> dict[str, list[HitCandidate]] | None:
         """用两个机位一起找击球，每次击球归到看得更清楚的机位；相机不可用时返回 None，沿用旧规则。"""
         if any(view_id not in self.contact_projections for view_id in self.contact_points_by_view):
             return None
         try:
-            contacts = ContactTurnDetector().detect(self.contact_points_by_view, self.contact_projections)
+            detector = ContactTurnDetector()
+            track = detector.track(self.contact_points_by_view, self.contact_projections)
         except (ValueError, np.linalg.LinAlgError):
             return None
-        if contacts is None:
+        if track is None:
             return None
+        contacts = detector.contacts(track)
+        # 没有双机位落地结果时，截击无从判断。
+        volleys = (
+            VolleyDetector().classify(
+                track,
+                contacts,
+                [
+                    bounce.diagnostics["refined_timestamp_sec"]
+                    for bounces in bounces_by_view.values()
+                    for bounce in bounces
+                ],
+                self.contact_projections,
+            )
+            if bounces_by_view is not None
+            else [None] * len(contacts)
+        )
 
         seen = {
             view_id: [point for point in points if point.image_xy is not None]
@@ -946,7 +967,7 @@ class CanonicalBallStereoProcessor:
         }
         ticks = self.contact_points_by_view[self.reference_view_id]
         by_view: dict[str, list[HitCandidate]] = {view_id: [] for view_id in self.contact_points_by_view}
-        for contact in contacts:
+        for contact, volley in zip(contacts, volleys, strict=True):
             nearest = {
                 view_id: min(points, key=lambda point: abs(point.timestamp_sec - contact.timestamp_sec))
                 for view_id, points in seen.items()
@@ -981,6 +1002,7 @@ class CanonicalBallStereoProcessor:
                             for view, point in nearest.items()
                             if abs(point.timestamp_sec - contact.timestamp_sec) <= CONTACT_IMAGE_MAX_OFFSET_SEC
                         },
+                        **({"volley": {"method": VOLLEY_DETECTION_METHOD, **asdict(volley)}} if volley else {}),
                     },
                 )
             )

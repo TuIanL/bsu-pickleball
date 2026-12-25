@@ -1,4 +1,4 @@
-import { strokeLabelPosition, strokeLabels, type StrokeShot } from "../../services/strokeLabels";
+import { strokeLabelHalfWidth, strokeLabelPosition, strokeLabels, type StrokeShot } from "../../services/strokeLabels";
 import { Bone, Box, Tag, CircleDot, CirclePause, Diamond, FastForward, Map, Maximize2, Minimize2, Pause, Play, Route, Ruler, Volume2, VolumeX } from "lucide-react";
 import React, { useEffect, useMemo, useRef, useState, type CSSProperties, type ChangeEvent } from "react";
 import { useOverlayPlayback } from "../../hooks/useOverlayPlayback";
@@ -1119,10 +1119,11 @@ function RealVideoOverlay({
             const font = Math.max(16, source.width * 0.017);
             const others = (fusedRenderFrame.frame?.players ?? []).flatMap((other) =>
               other !== player && other.bbox && playerGeometry(other) === "box" ? [other.bbox] : []);
-            const { x, y } = strokeLabelPosition(player.bbox, others, source, font);
+            const { x, y } = strokeLabelPosition(player.bbox, others, source, font, label);
+            const halfWidth = strokeLabelHalfWidth(label, font);
             return (
               <g key={player.player_id} pointerEvents="none">
-                <rect x={x - font * 1.4} y={y - font * 0.75} width={font * 2.8} height={font * 1.5}
+                <rect x={x - halfWidth} y={y - font * 0.75} width={halfWidth * 2} height={font * 1.5}
                   rx={font * 0.35} fill="#D9FF3F" stroke={resolvePlayerIdentityHue(player.player_id)}
                   strokeWidth={font * 0.14} />
                 <text x={x} y={y} fontSize={font} fontWeight="800" fill="#101820"
