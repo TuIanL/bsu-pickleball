@@ -37,10 +37,13 @@ from app.vision.pickleball_game_analysis.ball_quality_gate import QUALITY_GATE_S
 from app.vision.pickleball_game_analysis.ball_contact_event_detector import (
     BallContactEventDetector,
     ContactDetectorConfig,
+    HitCandidate,
 )
 from app.vision.pickleball_game_analysis.ball_event_resolver import BallEventResolver, ResolverConfig
 from app.vision.pickleball_game_analysis.ball_flight_segmenter import BallFlightSegmenter
 from app.vision.pickleball_game_analysis.ball_shot_assembler import BallShotAssembler
+from app.vision.multiview.ball_stereo.contact_turn_detector import DETECTION_METHOD as CONTACT_DETECTION_METHOD
+from app.vision.multiview.ball_stereo.contact_turn_detector import ContactTurnDetector
 from app.vision.multiview.ball_stereo.ground_bounce_detector import DETECTION_METHOD, GroundBounceDetector
 from app.vision.pickleball_game_analysis.bounce_detector import BounceDetector, BounceDetectorConfig
 from app.vision.pickleball_game_analysis.reconstruction_schemas import (
@@ -91,6 +94,13 @@ def _canonical_timestamp_ms(frame_sample: Any) -> float:
     return float(frame_sample.source_timestamp_ms)
 
 
+def _camera_distance_ft(projection: Any, court_xy: tuple[float, float]) -> float:
+    """相机到球场上某点的水平距离。"""
+    matrix = np.asarray(projection, dtype=float)
+    center = -np.linalg.solve(matrix[:, :3], matrix[:, 3])
+    return float(np.hypot(center[0] - court_xy[0], center[1] - court_xy[1]))
+
+
 def _ensure_unique_event_ids(events: list[TrajectoryEvent]) -> list[TrajectoryEvent]:
     """消除不同视角产生的同名事件，避免分段端点解析到另一时刻。"""
     seen: set[str] = set()
@@ -113,6 +123,7 @@ def _ensure_unique_event_ids(events: list[TrajectoryEvent]) -> list[TrajectoryEv
 
 # 新落地判定的时间误差在一帧左右，落地后的抑制窗口可以收窄，反弹后 0.06 秒就击球的情况才不会被误删；
 # 落地前 0.08 秒内不可能有真正的击球，窗口保持宽。
+CONTACT_IMAGE_MAX_OFFSET_SEC = 0.12
 GROUND_BOUNCE_RESOLVER = ResolverConfig(
     bounce_suppress_before_sec=0.08,
     bounce_suppress_after_sec=0.045,
@@ -148,6 +159,7 @@ class CanonicalBallStereoProcessor:
         height_uncertainty_ft: float | None = None,
         scene_quality: dict[str, object] | None = None,
         scene_metric_required: bool = False,
+        contact_projections: Mapping[str, Any] | None = None,
     ) -> None:
         self.job_id = job_id
         self.take_id = take_id
@@ -156,6 +168,8 @@ class CanonicalBallStereoProcessor:
         self.detectors = dict(detectors or {})
         self.trackers = dict(trackers or {})
         self.projections = dict(projections or {})
+        # 击球判定只要方向准，用没有经过球网微调的四角标定相机；缺省时沿用重建相机。
+        self.contact_projections = dict(contact_projections or self.projections)
         self.runtimes = dict(runtimes or {})
         self.frame_stride = max(1, int(frame_stride))
         self.source_fps = max(float(source_fps), 1.0)
@@ -183,6 +197,11 @@ class CanonicalBallStereoProcessor:
         self.pairing_diagnostics: list[dict[str, Any]] = []
         self.candidate_filtering: list[dict[str, Any]] = []
         self.trajectory_points_by_view: dict[str, list[TrajectoryPoint]] = {
+            self.reference_view_id: [],
+            self.secondary_view_id: [],
+        }
+        # 刚重新找到球时的几个点还没锁定，不能发布成正式球路，但两个机位互相印证后可以用来找击球。
+        self.contact_points_by_view: dict[str, list[TrajectoryPoint]] = {
             self.reference_view_id: [],
             self.secondary_view_id: [],
         }
@@ -731,6 +750,17 @@ class CanonicalBallStereoProcessor:
         timestamp_sec = float(bundle.take_timestamp_ms) / 1000.0
         for view_id in (self.reference_view_id, self.secondary_view_id):
             sample = samples_by_view.get(view_id)
+            tracked_xy = getattr(sample, "image_xy", None) if getattr(sample, "accepted", False) else None
+            self.contact_points_by_view[view_id].append(
+                TrajectoryPoint(
+                    frame_index=int(tick_id),
+                    timestamp_sec=timestamp_sec,
+                    image_xy=(float(tracked_xy[0]), float(tracked_xy[1])) if tracked_xy is not None else None,
+                    court_xy=None,
+                    confidence=getattr(sample, "confidence", None) if tracked_xy is not None else None,
+                    source=getattr(sample, "source", "missing") if sample is not None else "missing",
+                )
+            )
             accepted = bool(
                 sample is not None
                 and getattr(sample, "accepted", False)
@@ -766,16 +796,23 @@ class CanonicalBallStereoProcessor:
         all_events: list[TrajectoryEvent] = []
         diagnostics: dict[str, Any] = {"views": {}}
         bounces_by_view = self._detect_ground_bounces()
+        contacts_by_view = self._detect_contacts()
         diagnostics["bounce_method"] = DETECTION_METHOD if bounces_by_view is not None else "trajectory_lag20"
+        diagnostics["hit_method"] = (
+            CONTACT_DETECTION_METHOD if contacts_by_view is not None else "single_view_velocity_change"
+        )
         for view_id, points in self.trajectory_points_by_view.items():
-            contact_detector = BallContactEventDetector(
-                ContactDetectorConfig(
-                    effective_fps=self.effective_fps,
-                    frame_stride=1,
-                    max_context_gap_sec=max(0.12, 1.75 / self.effective_fps),
+            if contacts_by_view is None:
+                contact_detector = BallContactEventDetector(
+                    ContactDetectorConfig(
+                        effective_fps=self.effective_fps,
+                        frame_stride=1,
+                        max_context_gap_sec=max(0.12, 1.75 / self.effective_fps),
+                    )
                 )
-            )
-            hit_candidates = contact_detector.detect(points, fps=self.effective_fps, frame_stride=1)
+                hit_candidates = contact_detector.detect(points, fps=self.effective_fps, frame_stride=1)
+            else:
+                hit_candidates = contacts_by_view[view_id]
             if bounces_by_view is None:
                 bounce_events = BounceDetector(BounceDetectorConfig(fps=self.effective_fps)).detect(points)
                 known_bounces = bounce_events
@@ -784,7 +821,10 @@ class CanonicalBallStereoProcessor:
                 # 落地是同一个物理事件：任一机位确认后，两个机位的击球候选都要避开它。
                 known_bounces = [bounce for bounces in bounces_by_view.values() for bounce in bounces]
             resolver = BallEventResolver(GROUND_BOUNCE_RESOLVER if bounces_by_view is not None else None)
-            candidates = resolver.prefilter(hit_candidates, known_bounces, fps=self.effective_fps)
+            # 落地不会让球掉头，所以两机位确认的击球不受附近落地抑制（例如半截击）。
+            candidates = resolver.prefilter(
+                hit_candidates, known_bounces if contacts_by_view is None else [], fps=self.effective_fps
+            )
             attributions = {}
             # Roster ownership is resolved after deduplication and final F1 publication.
             events = resolver.finalize(candidates, bounce_events, attributions=attributions)
@@ -884,6 +924,63 @@ class CanonicalBallStereoProcessor:
                         "court_coordinate_source": (
                             "dual_view_ground_average" if len(court_points) > 1 else "calibrated_ground_homography"
                         ),
+                    },
+                )
+            )
+        return by_view
+
+    def _detect_contacts(self) -> dict[str, list[HitCandidate]] | None:
+        """用两个机位一起找击球，每次击球归到看得更清楚的机位；相机不可用时返回 None，沿用旧规则。"""
+        if any(view_id not in self.contact_projections for view_id in self.contact_points_by_view):
+            return None
+        try:
+            contacts = ContactTurnDetector().detect(self.contact_points_by_view, self.contact_projections)
+        except (ValueError, np.linalg.LinAlgError):
+            return None
+        if contacts is None:
+            return None
+
+        seen = {
+            view_id: [point for point in points if point.image_xy is not None]
+            for view_id, points in self.contact_points_by_view.items()
+        }
+        ticks = self.contact_points_by_view[self.reference_view_id]
+        by_view: dict[str, list[HitCandidate]] = {view_id: [] for view_id in self.contact_points_by_view}
+        for contact in contacts:
+            nearest = {
+                view_id: min(points, key=lambda point: abs(point.timestamp_sec - contact.timestamp_sec))
+                for view_id, points in seen.items()
+            }
+            view_id = min(
+                nearest,
+                key=lambda view: (
+                    # 相差一帧以内算同样及时，再选离击球点近的相机，那里球和人都更大。
+                    round(abs(nearest[view].timestamp_sec - contact.timestamp_sec) * self.effective_fps / 2),
+                    _camera_distance_ft(self.contact_projections[view], contact.court_xy),
+                ),
+            )
+            tick = min(ticks, key=lambda point: abs(point.timestamp_sec - contact.timestamp_sec))
+            by_view[view_id].append(
+                HitCandidate(
+                    frame_index=tick.frame_index,
+                    timestamp_sec=tick.timestamp_sec,
+                    image_xy=nearest[view_id].image_xy,
+                    confidence=contact.confidence,
+                    status="confirmed_hit",
+                    diagnostics={
+                        "detection_method": CONTACT_DETECTION_METHOD,
+                        "contact_kind": contact.kind,
+                        "refined_timestamp_sec": round(contact.timestamp_sec, 6),
+                        "speed_in_ft_s": round(contact.speed_in, 3),
+                        "speed_out_ft_s": round(contact.speed_out, 3),
+                        "unseen_sec": round(contact.unseen_sec, 3),
+                        "image_offset_sec": round(nearest[view_id].timestamp_sec - contact.timestamp_sec, 3),
+                        # 归属球员时用：击球点附近每个机位最近的球点，太远的不算。
+                        "image_xy_by_view": {
+                            view: point.image_xy
+                            for view, point in nearest.items()
+                            if abs(point.timestamp_sec - contact.timestamp_sec) <= CONTACT_IMAGE_MAX_OFFSET_SEC
+                        },
                     },
                 )
             )

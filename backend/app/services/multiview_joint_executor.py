@@ -368,6 +368,7 @@ def _build_canonical_ball_processor(
             logger.warning("metric scene revision unavailable for joint ball projection: %s", exc)
 
     projections: dict[str, object] = {}
+    contact_projections: dict[str, object] = {}
     projection_sources: list[str] = []
     projection_metric_qualified: list[bool] = []
     height_uncertainties: list[float] = []
@@ -381,6 +382,16 @@ def _build_canonical_ball_processor(
         )
         if virtual is not None:
             projections[item.camera_slot] = virtual.projection
+            # 球网标记偏了会让微调后的相机方向出错，击球判定只用四角标定。
+            corners_only = (
+                virtual
+                if scene_calibration is None
+                else _build_ball_virtual_projection(
+                    calibrations.get(item.camera_slot), item, runtimes[item.camera_slot].frame_size
+                )
+            )
+            if corners_only is not None:
+                contact_projections[item.camera_slot] = corners_only.projection
             source = str(getattr(virtual, "source", "homography_constrained_virtual"))
             diagnostics = dict(getattr(virtual, "disambiguation", {}) or {})
             projection_sources.append(source)
@@ -504,6 +515,7 @@ def _build_canonical_ball_processor(
         detectors=detectors,
         trackers=trackers,
         projections=projections,
+        contact_projections=contact_projections,
         runtimes=runtimes,
         frame_stride=parent.frameStride,
         source_fps=float(parent.sourceFps or 30.0),

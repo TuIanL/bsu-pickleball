@@ -8,6 +8,10 @@
 - **THEN** 系统 SHALL 只发布一个 bounce，落点为两个机位地面投影的平均
 - **AND** `court_coordinate_source` SHALL 为 `dual_view_ground_average`
 
+#### Scenario: 仅 reference 可用
+- **WHEN** 只有 reference 机位看到落地
+- **THEN** 系统 SHALL 按「仅一个机位可用」处理，用 reference 机位的地面单应产出落点
+
 #### Scenario: 仅一个机位可用
 - **WHEN** 只有一个机位看到落地，且另一个机位没有在同一时刻明确看到击球
 - **THEN** 系统 SHALL 用该机位的地面单应产出落点
@@ -24,6 +28,10 @@
 
 ### Requirement: bounce 事件权威不重写检测器
 系统 SHALL 用球速折点判定落地：球原本向下，竖直速度突然减小或反弹，且水平速度基本不变。速度 SHALL 按球场单应换算为英尺/秒，使球场远近两端使用同一套门槛。
+
+#### Scenario: 复用现有检测
+- **WHEN** 任一机位缺少可用球场单应
+- **THEN** 系统 SHALL 复用现有单机位 `BounceDetector` 的事件及其时间戳
 
 #### Scenario: 落地后立刻击球
 - **WHEN** 球落地后约 0.1 秒被击打
