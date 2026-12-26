@@ -160,6 +160,23 @@ def test_person_detector_batch_region_results_preserve_roi_coordinates(monkeypat
     ]
 
 
+def test_person_detector_image_size_applies_to_full_frame_only():
+    calls = []
+
+    def model(frame, **kwargs):
+        calls.append(kwargs)
+        return []
+
+    frame = np.zeros((40, 40, 3), dtype=np.uint8)
+    for image_size in (None, 1280):
+        detector = PersonDetector(image_size=image_size)
+        detector._model = model
+        detector.detect(frame)
+        detector.detect_regions_batch(frame, [(0, 0, 20, 20)])
+
+    assert [call.get("imgsz") for call in calls] == [None, None, 1280, None]
+
+
 def test_empty_person_detector_detect_regions_returns_empty():
     detector = EmptyPersonDetector()
     assert detector.detect_regions(None, [(0, 0, 100, 100)]) == []

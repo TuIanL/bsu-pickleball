@@ -30,9 +30,12 @@ class PersonDetector:
         model_path: str = "yolov8n.pt",
         conf_threshold: float = 0.15,
         device: str | None = None,
+        image_size: int | None = None,
     ) -> None:
         self.model_path = model_path
         self.conf_threshold = conf_threshold
+        # 整帧检测的输入边长；None 沿用模型默认值。ROI 检测的裁剪图本来就小，不受影响。
+        self.image_size = image_size
         # 设备缺省时自动选择（cuda 优先，否则 cpu）。
         self.device = device or self._auto_device()
         self._model: Any | None = None  # 模型懒加载缓存
@@ -40,11 +43,12 @@ class PersonDetector:
     def detect(self, frame: object) -> list[Detection]:
         # 核心检测入口：返回当前帧中过滤后的人员检测框列表。
         model = self._load_model()
+        size = {} if self.image_size is None else {"imgsz": self.image_size}
         # 部分 ultralytics 版本不支持 device 参数，做兼容尝试。
         try:
-            results = model(frame, verbose=False, conf=self.conf_threshold, device=self.device)
+            results = model(frame, verbose=False, conf=self.conf_threshold, device=self.device, **size)
         except TypeError:
-            results = model(frame, verbose=False, conf=self.conf_threshold)
+            results = model(frame, verbose=False, conf=self.conf_threshold, **size)
 
         detections: list[Detection] = []
         for result in results:
