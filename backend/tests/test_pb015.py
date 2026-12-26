@@ -165,6 +165,30 @@ def test_chain(crowd, j, verified):
         assert rows[0]["contributing_views"] == ["b"]
 
 
+@pytest.mark.parametrize("owner,hidden", [("h", True), (None, False)])
+def test_ignored_box_on_another_players_track_is_hidden(owner, hidden):
+    from app.vision.multiview.anchor_chain import verify
+
+    # View "a" was not used for the position, but still holds a box for this player.
+    early, seed = sample(0, 7, 2), sample(100, 2, 2)
+    early["contributing_views"] = ["b"]
+    rows = [early, seed]
+    if owner:
+        other = dict(sample(200, 7, 9), global_player_id=owner)
+        other["contributing_views"] = ["a"]
+        rows.append(other)
+    frames = {
+        s["take_timestamp_ms"]: {
+            v: {str(o["source_track_id"]): [4, 5, o["bbox"]]} for v, o in s["view_observations"].items()
+        }
+        for s in rows
+    }
+    verify(rows, [entry()], frames)
+    assert early["identity_verified"]
+    assert early["contributing_views"] == ["b"]
+    assert early.get("excluded_identity_views", []) == (["a"] if hidden else [])
+
+
 @pytest.mark.parametrize(
     "formal,manual,start,expected",
     [(True, True, 0, 2000), (False, True, 0, 3000), (False, False, 500, 500), (True, False, 2500, 2500)],
