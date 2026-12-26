@@ -64,6 +64,8 @@ class Settings(BaseModel):
     # ---- 人体检测模型 ----
     default_detector_model: str = "yolo11n.pt"  # 默认人体检测模型文件名
     detector_confidence: float = 0.15  # 检测置信度阈值（低于此值不认为是人）
+    # 双摄联合跟踪整帧检测的输入边长。模型默认会把 1080p 缩到 640，远端球员只剩约 40 像素高，容易漏检。
+    joint_detector_image_size: int = Field(default=1280, ge=320, le=2560)
     detector_device: str | None = None  # 推理设备（None=自动/CPU；或 "cuda:0" 等 GPU）
 
     # ---- 姿态（Pose）推理 ----
@@ -440,6 +442,7 @@ def read_settings() -> Settings:
         ),
         default_detector_model=os.getenv("PICKLEBALL_DEFAULT_DETECTOR_MODEL", "yolo11n.pt"),
         detector_confidence=float(os.getenv("PICKLEBALL_DETECTOR_CONFIDENCE", "0.15")),
+        joint_detector_image_size=int(os.getenv("PICKLEBALL_JOINT_DETECTOR_IMAGE_SIZE", "1280")),
         detector_device=os.getenv("PICKLEBALL_DETECTOR_DEVICE") or None,
         enable_model_inference=os.getenv("PICKLEBALL_ENABLE_MODEL_INFERENCE", "false").lower() in {"1", "true", "yes"},
         enable_stroke_classification=_env_bool(os.getenv("PICKLEBALL_ENABLE_STROKE_CLASSIFICATION", "true")),
