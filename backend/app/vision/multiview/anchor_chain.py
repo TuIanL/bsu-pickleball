@@ -69,7 +69,12 @@ def _raw(s, every_view=False):
     }
 
 
-def verify(samples, entries, frames):
+def verify(samples, entries, frames, detours_from_ms=float("inf")):
+    """Trace each player back from the anchor.
+
+    From ``detours_from_ms`` (the first rally) on, a short jump onto someone else's track is
+    skipped. Before it, players walk around and trackers swap ids, so any break ends the trace.
+    """
     frames = {round(float(t), 3): f for t, f in frames.items()}
     times = sorted(frames)
     groups = defaultdict(list)
@@ -145,6 +150,7 @@ def verify(samples, entries, frames):
         if not fallback:
             pivot = rows.index(seed)
             detours = set()
+            strays = defaultdict(list)
             for backward, sequence in [(True, reversed(rows[:pivot])), (False, rows[pivot + 1 :])]:
                 prev = seed
                 chain = _raw(seed)
@@ -227,6 +233,8 @@ def verify(samples, entries, frames):
                                 current=dict(raw),
                             )
                         )
+                        if backward and t < detours_from_ms:
+                            break
                         if backward:
                             # The box may sit on the wrong person for a moment. These samples
                             # stay unverified, but earlier ones may still join the same chain.
@@ -235,6 +243,10 @@ def verify(samples, entries, frames):
                         keep = set(raw)
                     if skipped:
                         detours |= {id(x) for x in skipped + pending}
+                        for x in skipped:
+                            for v, k in _raw(x).items():
+                                if chain.get(v) != k:
+                                    strays[v, k].append(x["take_timestamp_ms"])
                         report["breakpoints"][-1]["rejoined_ms"] = t
                         skipped, pending = [], []
                     if backward:
@@ -280,6 +292,16 @@ def verify(samples, entries, frames):
                         else:
                             chain.pop(v, None)
                     prev = s
+            # Around a detour, the same stray track may still draw a box that the fusion ignored.
+            for s in rows if strays else ():
+                hidden = {
+                    v
+                    for v, k in _raw(s, every_view=True).items()
+                    if v not in s["contributing_views"]
+                    and any(abs(q - s["take_timestamp_ms"]) <= MAX_GAP_MS for q in strays.get((v, k), ()))
+                }
+                if hidden:
+                    s["excluded_identity_views"] = sorted(hidden | set(s.get("excluded_identity_views", [])))
         else:
             detours = set()
         for s in rows:

@@ -166,11 +166,11 @@ def test_chain(crowd, j, verified):
 
 
 @pytest.mark.parametrize(
-    "resume,taken,start",
-    [(800, False, 800), (300, False, 2000), (800, True, 2000)],
-    ids=["brief", "too_long", "track_was_someone_else"],
+    "resume,taken,rally,start",
+    [(800, False, 0, 800), (300, False, 0, 2000), (800, True, 0, 2000), (800, False, 1950, 2000)],
+    ids=["brief", "too_long", "track_was_someone_else", "before_first_rally"],
 )
-def test_box_briefly_on_another_player(resume, taken, start):
+def test_box_briefly_on_another_player(resume, taken, rally, start):
     from app.vision.multiview.anchor_chain import verify
 
     # The box sits on neighbour "h" (track 5) at 1900 ms, then the walk meets track 2 again.
@@ -180,18 +180,23 @@ def test_box_briefly_on_another_player(resume, taken, start):
         others.append(dict(sample(1850, 2, 1), global_player_id="h"))
     for s in rows + others:
         s["contributing_views"] = ["a"]
+    # At the seed, view "b" still holds h's track without being used for the position.
+    rows[1]["view_observations"]["b"]["source_track_id"] = 8
+    rows[1]["contributing_views"] = ["a", "b"]
+    rows[2]["view_observations"]["b"]["source_track_id"] = 8
     frames = {
         t: {"a": {"2": [4, 5, [0, 0, 40, 100]], "5": [5, 5, [25, 0, 65, 100]]}}
         for t in (resume, 1800, 1850, 1900, 2000)
     }
     seed = dict(entry(), anchor_timestamp_ms=2000)
-    report = verify(rows + others, [seed], frames)["Player_3"]
+    report = verify(rows + others, [seed], frames, detours_from_ms=rally)["Player_3"]
     assert report["verified_start_ms"] == start
     assert rows[1]["identity_status"] == "unverified_pre_anchor"
     assert rows[0]["metric_eligible"] == (start == resume)
     if start == resume:
         assert report["breakpoints"][0]["rejoined_ms"] == resume
         assert [d["reason"] for d in report["downgraded"]] == ["detour"]
+        assert rows[2]["excluded_identity_views"] == ["b"]
 
 
 @pytest.mark.parametrize("owner,hidden", [("h", True), (None, False)])
