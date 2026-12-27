@@ -455,6 +455,7 @@ def analysis_signature(
     # field absent for legacy single-view and late-fusion jobs so their signatures
     # remain unchanged.
     if payload.multiview and payload.multiview.executionMode == "joint_tracking_v2":
+        config_payload["jointDetectorImageSize"] = settings.joint_detector_image_size
         config_payload["p1OnlineRecovery"] = P1OnlineRecoveryConfig().snapshot()
         config_payload["debugTraceEnabled"] = bool(payload.multiview.debugTraceEnabled)
         config_payload["fourPlayerAppearanceMode"] = getattr(settings, "four_player_appearance_mode", "shadow")

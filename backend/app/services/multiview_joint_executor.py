@@ -740,6 +740,7 @@ class MultiViewJointExecutor:
                         model_path=settings.default_detector_model,
                         conf_threshold=settings.detector_confidence,
                         device=settings.detector_device,
+                        image_size=settings.joint_detector_image_size,
                 )
                 session_config = replace(
                     config,

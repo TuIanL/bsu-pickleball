@@ -57,13 +57,13 @@ def _near(a, b):
     return abs(x + r - u - s) < 1.4 * max(r - x, s - u) and abs(d - t) < 0.32 * max(d - y, t - v)
 
 
-def _raw(s):
+def _raw(s, every_view=False):
     return {
         v: str(o["source_track_id"])
         if o.get("source_track_id") is not None
         else str(o["tracklet_lineage_id"])
         for v, o in s.get("view_observations", {}).items()
-        if v in s.get("contributing_views", [])
+        if (every_view or v in s.get("contributing_views", []))
         and (o.get("source_track_id") is not None or o.get("tracklet_lineage_id"))
     }
 
@@ -228,6 +228,18 @@ def verify(samples, entries, frames):
                                 fusion_status="single_view_fallback",
                             )
                             report["excluded_views"] += len(excluded)
+                        # A box the fusion already ignored can still carry this name on
+                        # screen. If its raw track belongs to someone else, hide it too.
+                        foreign = {
+                            v
+                            for v, k in _raw(s, every_view=True).items()
+                            if v not in s["contributing_views"]
+                            and any(g != gid and abs(q - t) <= 1500 for q, g in owners[v, k])
+                        }
+                        if foreign:
+                            s["excluded_identity_views"] = sorted(
+                                foreign | set(s.get("excluded_identity_views", []))
+                            )
                         report["verified_start_ms"] = t
                         for gap in pending:
                             if (
