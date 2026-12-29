@@ -9,6 +9,7 @@ from .nested_observation_guard import same_fragment
 ACCEPTED = {"confirmed_observed", "confirmed_recovered", "interpolated"}
 MARGIN = 2.0
 RADIUS = 4.0
+MAX_GAP_MS = 1500
 
 
 def bindings(entries):
@@ -68,7 +69,12 @@ def _raw(s, every_view=False):
     }
 
 
-def verify(samples, entries, frames):
+def verify(samples, entries, frames, detours_from_ms=float("inf")):
+    """Trace each player back from the anchor.
+
+    From ``detours_from_ms`` (the first rally) on, a short jump onto someone else's track is
+    skipped. Before it, players walk around and trackers swap ids, so any break ends the trace.
+    """
     frames = {round(float(t), 3): f for t, f in frames.items()}
     times = sorted(frames)
     groups = defaultdict(list)
@@ -143,21 +149,35 @@ def verify(samples, entries, frames):
         )
         if not fallback:
             pivot = rows.index(seed)
+            detours = set()
+            strays = defaultdict(list)
             for backward, sequence in [(True, reversed(rows[:pivot])), (False, rows[pivot + 1 :])]:
                 prev = seed
                 chain = _raw(seed)
                 last = {v: round(seed["take_timestamp_ms"], 3) for v in chain}
                 pending = []
+                skipped = []
                 for s in sequence:
                     t = round(s["take_timestamp_ms"], 3)
                     raw = _raw(s)
                     if not raw:
                         pending.append(s)
                         continue
-                    same = {v for v, k in raw.items() if chain.get(v) == k}
+                    if skipped and abs(t - prev["take_timestamp_ms"]) > MAX_GAP_MS:
+                        break
+                    # Past a detour, an unchanged track only counts if nobody else held it meanwhile.
+                    same = {
+                        v
+                        for v, k in raw.items()
+                        if chain.get(v) == k
+                        and not (
+                            skipped
+                            and any(g != gid and min(t, last[v]) <= q <= max(t, last[v]) for q, g in owners[v, k])
+                        )
+                    }
                     keep = set(same)
                     clean = (
-                        abs(t - prev["take_timestamp_ms"]) <= 1500
+                        abs(t - prev["take_timestamp_ms"]) <= MAX_GAP_MS
                         and dist((s["x_ft"], s["y_ft"]), (prev["x_ft"], prev["y_ft"])) <= RADIUS
                     )
                     for v, k in raw.items():
@@ -200,6 +220,9 @@ def verify(samples, entries, frames):
                             raw[v] = old
                         if isolated or relay or continuing_crop:
                             keep.add(v)
+                    if not keep and backward and skipped:
+                        skipped.append(s)
+                        continue
                     if not keep:
                         report["breakpoints"].append(
                             dict(
@@ -210,9 +233,22 @@ def verify(samples, entries, frames):
                                 current=dict(raw),
                             )
                         )
-                        if backward:
+                        if backward and t < detours_from_ms:
                             break
+                        if backward:
+                            # The box may sit on the wrong person for a moment. These samples
+                            # stay unverified, but earlier ones may still join the same chain.
+                            skipped.append(s)
+                            continue
                         keep = set(raw)
+                    if skipped:
+                        detours |= {id(x) for x in skipped + pending}
+                        for x in skipped:
+                            for v, k in _raw(x).items():
+                                if chain.get(v) != k:
+                                    strays[v, k].append(x["take_timestamp_ms"])
+                        report["breakpoints"][-1]["rejoined_ms"] = t
+                        skipped, pending = [], []
                     if backward:
                         excluded = set(s["contributing_views"]) - keep
                         if excluded:
@@ -256,14 +292,34 @@ def verify(samples, entries, frames):
                         else:
                             chain.pop(v, None)
                     prev = s
+            # Around a detour, the same stray track may still draw a box that the fusion ignored.
+            for s in rows if strays else ():
+                hidden = {
+                    v
+                    for v, k in _raw(s, every_view=True).items()
+                    if v not in s["contributing_views"]
+                    and any(abs(q - s["take_timestamp_ms"]) <= MAX_GAP_MS for q in strays.get((v, k), ()))
+                }
+                if hidden:
+                    s["excluded_identity_views"] = sorted(hidden | set(s.get("excluded_identity_views", [])))
+        else:
+            detours = set()
         for s in rows:
             t = round(s["take_timestamp_ms"], 3)
             before = t < anchor
             rejected = before and (
-                t < report["verified_start_ms"] or (not _raw(s) and not s.get("chain_bracketed"))
+                t < report["verified_start_ms"]
+                or id(s) in detours
+                or (not _raw(s) and not s.get("chain_bracketed"))
             )
             if rejected:
-                reason = fallback or ("chain_break" if t < report["verified_start_ms"] else "unbracketed")
+                reason = fallback or (
+                    "chain_break"
+                    if t < report["verified_start_ms"]
+                    else "detour"
+                    if id(s) in detours
+                    else "unbracketed"
+                )
                 spans = report["downgraded"]
                 if not spans or t - spans[-1]["end_ms"] > 100 or spans[-1]["reason"] != reason:
                     spans.append(dict(start_ms=t, end_ms=t, reason=reason, count=0))

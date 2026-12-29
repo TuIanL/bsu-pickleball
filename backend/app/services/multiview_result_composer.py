@@ -1486,7 +1486,8 @@ class MultiViewResultComposer:
         entries = audit.get("entries", []) if getattr(job, "rosterSnapshotHash", None) else []
         chain = {}
         if getattr(job, "rosterSnapshotHash", None):
-            chain = verify(final_rows, entries, diagnostics.get("identity_frames") or {})
+            in_rallies = {} if window["fallback_reason"] else {"detours_from_ms": window["start_ms"]}
+            chain = verify(final_rows, entries, diagnostics.get("identity_frames") or {}, **in_rallies)
             trajectory["anchor_chain"] = chain
             personal_samples(final_rows, window["start_ms"])
             if final_rows:

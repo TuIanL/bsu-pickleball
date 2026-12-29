@@ -68,7 +68,7 @@ def replay(job, run):
     anchors = {e["global_player_id"]: e["anchor_timestamp_ms"] for e in entries}
     before = metrics([s for s in rows if s["take_timestamp_ms"] >= anchors[s["global_player_id"]]], mapping)
     originally_eligible = {id(s) for s in rows if s["metric_eligible"]}
-    chain = verify(rows, entries, frames)
+    chain = verify(rows, entries, frames, detours_from_ms=start)
     for p, r in chain.items():
         r["anchor_ms"] = anchors[r["global_player_id"]]
         r["previously_eligible"] = sum(
