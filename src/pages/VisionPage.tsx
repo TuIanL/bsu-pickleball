@@ -28,6 +28,7 @@ import { errorToNotice, analysisStatusMeta, analysisModeLabel, formatDateTime, t
 import { resolveDisplayViewId, withDisplayViewQuery } from "../utils/multiviewDisplay";
 import { getReportCapability } from "../services/reportCapability";
 import { useDisplayViewGeometry, type DisplayViewGeometryInput } from "../hooks/useDisplayViewGeometry";
+import type { DisplayViewGeometry } from "../types/videoCourtOverlay";
 import { kitchenArrivalCardEnabled } from "../config/featureFlags";
 import type { AutoRallyCue, AutoRallySegment, RallyNavigationRequest } from "../hooks/useAutoRallyPlayback";
 
@@ -640,6 +641,10 @@ export function VisionPage({ jobId, onNavigate, recentJob, seekToMs, embedded, o
     offsetMs: displayViewInput?.sourceTimestampOffsetMs ?? 0,
     rate: displayViewInput?.sourceTimestampRate ?? 1,
   };
+  const analysisWindow = result?.analysis_window;
+  const analyzedRangeMs = analysisWindow?.requested_clip?.start_ms != null && analysisWindow.requested_clip.end_ms != null
+    ? { startMs: analysisWindow.requested_clip.start_ms, endMs: analysisWindow.requested_clip.end_ms }
+    : null;
   const displayCourtOrientation = displayViewInput?.courtOrientation ?? null;
   const geometryInputs: DisplayViewGeometryInput[] = job
     ? displayViewInputs.length
@@ -818,18 +823,15 @@ export function VisionPage({ jobId, onNavigate, recentJob, seekToMs, embedded, o
               ballTrajectory={ballTrajectory ?? null}
               ballTrajectoryDetail={result?.artifacts.cleaned_ball_trajectory_detail ?? result?.artifacts.ball_trajectory_detail}
               ballTrajectoryLoadState={reconstructedBallTrajectoryLoadState === "available" ? "available" : ballTrajectoryLoadState}
-              ballTrajectoryStatus={result?.artifacts.cleaned_ball_trajectory_status ?? result?.artifacts.ball_trajectory_status}
               reconstructedBallTrajectory={reconstructedBallTrajectory ?? null}
               trajectoryViewId={trajectoryRenderViewId}
               bounceEvents={bounceEvents ?? null}
               bounceEventsDetail={result?.artifacts.bounce_events_detail}
               bounceEventsLoadState={bounceEventsLoadState}
-              bounceEventsStatus={result?.artifacts.bounce_events_status}
               match={analysis.match}
               players={analysis.playerMarkers}
               poseOverlayDetail={result?.artifacts.pose_overlay_detail}
               poseOverlayLoadState={poseOverlayLoadState}
-              poseOverlayStatus={result?.artifacts.pose_overlay_status}
               poseOverlay={poseOverlay ?? null}
               serveEvents={serveEvents ?? null}
               serveEventsDetail={result?.artifacts.serve_events_detail}
@@ -838,11 +840,9 @@ export function VisionPage({ jobId, onNavigate, recentJob, seekToMs, embedded, o
               timeline={analysis.timelineMarkers}
               trackingOverlayDetail={result?.artifacts.tracking_overlay_detail}
               trackingOverlayLoadState={trackingOverlayLoadState}
-              trackingOverlayStatus={result?.artifacts.tracking_overlay_status}
               trackingOverlay={trackingOverlay ?? null}
               fusedPlayerOverlayDetail={result?.artifacts.fused_player_overlay_detail}
               fusedPlayerOverlayLoadState={fusedPlayerOverlayLoadState}
-              fusedPlayerOverlayStatus={result?.artifacts.fused_player_overlay_status}
               fusedPlayerOverlay={fusedPlayerOverlay ?? null}
               displayViewId={displayViewId}
               displayViewOptions={displayViewOptions}
@@ -860,6 +860,7 @@ export function VisionPage({ jobId, onNavigate, recentJob, seekToMs, embedded, o
               autoSkipUnavailableReason={autoSkipUnavailableReason}
               rallyNavigationRequest={rallyNavigationRequest}
               onActiveRallyChange={handleActiveRallyChange}
+              analyzedRangeMs={analyzedRangeMs}
               headerInfo={(
                 <AnalysisInfoPopover
                   analysis={analysis}
@@ -871,6 +872,7 @@ export function VisionPage({ jobId, onNavigate, recentJob, seekToMs, embedded, o
                   fusedPlayerOverlay={fusedPlayerOverlay ?? null}
                   fusedPlayerOverlayLoadState={fusedPlayerOverlayLoadState}
                   displayViewId={displayViewId}
+                  displayViewGeometry={displayViewGeometry}
                   poseOverlay={poseOverlay ?? null}
                   poseOverlayLoadState={poseOverlayLoadState}
                   result={result}
@@ -978,18 +980,15 @@ export function VisionPage({ jobId, onNavigate, recentJob, seekToMs, embedded, o
             ballTrajectory={ballTrajectory ?? null}
             ballTrajectoryDetail={result?.artifacts.cleaned_ball_trajectory_detail ?? result?.artifacts.ball_trajectory_detail}
             ballTrajectoryLoadState={reconstructedBallTrajectoryLoadState === "available" ? "available" : ballTrajectoryLoadState}
-            ballTrajectoryStatus={result?.artifacts.cleaned_ball_trajectory_status ?? result?.artifacts.ball_trajectory_status}
             reconstructedBallTrajectory={reconstructedBallTrajectory ?? null}
             trajectoryViewId={trajectoryRenderViewId}
             bounceEvents={bounceEvents ?? null}
             bounceEventsDetail={result?.artifacts.bounce_events_detail}
             bounceEventsLoadState={bounceEventsLoadState}
-            bounceEventsStatus={result?.artifacts.bounce_events_status}
             match={analysis.match}
             players={analysis.playerMarkers}
             poseOverlayDetail={result?.artifacts.pose_overlay_detail}
             poseOverlayLoadState={poseOverlayLoadState}
-            poseOverlayStatus={result?.artifacts.pose_overlay_status}
             poseOverlay={poseOverlay ?? null}
             serveEvents={serveEvents ?? null}
             serveEventsDetail={result?.artifacts.serve_events_detail}
@@ -998,11 +997,9 @@ export function VisionPage({ jobId, onNavigate, recentJob, seekToMs, embedded, o
             timeline={analysis.timelineMarkers}
             trackingOverlayDetail={result?.artifacts.tracking_overlay_detail}
             trackingOverlayLoadState={trackingOverlayLoadState}
-            trackingOverlayStatus={result?.artifacts.tracking_overlay_status}
             trackingOverlay={trackingOverlay ?? null}
             fusedPlayerOverlayDetail={result?.artifacts.fused_player_overlay_detail}
             fusedPlayerOverlayLoadState={fusedPlayerOverlayLoadState}
-            fusedPlayerOverlayStatus={result?.artifacts.fused_player_overlay_status}
             fusedPlayerOverlay={fusedPlayerOverlay ?? null}
             displayViewId={displayViewId}
             displayViewOptions={displayViewOptions}
@@ -1299,6 +1296,7 @@ function AnalysisInfoPopover({
   fusedPlayerOverlay,
   fusedPlayerOverlayLoadState,
   displayViewId,
+  displayViewGeometry,
   poseOverlay,
   poseOverlayLoadState,
   result,
@@ -1320,6 +1318,7 @@ function AnalysisInfoPopover({
   fusedPlayerOverlay: FusedPlayerOverlayArtifact | null;
   fusedPlayerOverlayLoadState: OverlayLoadState;
   displayViewId?: string;
+  displayViewGeometry?: DisplayViewGeometry | null;
   poseOverlay: PoseOverlayArtifact | null;
   poseOverlayLoadState: OverlayLoadState;
   result?: AnalysisPipelineResult | null;
@@ -1376,6 +1375,10 @@ function AnalysisInfoPopover({
       status: overlayLayerStatus(bounceEventsLoadState, bounceEvents?.status ?? result?.artifacts.bounce_events_status),
       detail: result?.artifacts.bounce_events_detail ?? bounceEvents?.detail,
     },
+    ...(displayViewGeometry ? [
+      { label: "场地线投影", status: displayViewGeometry.courtState, detail: displayViewGeometry.courtDetail },
+      { label: "球网投影", status: displayViewGeometry.netState, detail: displayViewGeometry.netDetail },
+    ] : []),
     {
       label: "叠加视频",
       status: result?.artifacts.analysis_overlay_video_status ?? "unavailable",
@@ -1426,6 +1429,7 @@ function AnalysisInfoPopover({
               </div>
               <dl className="mt-3 grid gap-2 text-xs">
                 <RailMeta label="比赛" value={job.metadata.matchTitle} />
+                <RailMeta label="场地与赛制" value={`${analysis.match.teams} · ${analysis.match.venue}`} />
                 <RailMeta label="视频" value={job.metadata.fileName} />
                 <RailMeta label="分析模式" value={analysisModeLabel(job.analysisMode)} />
                 <RailMeta label="当前阶段" value={activeStage?.label ?? job.stage} />

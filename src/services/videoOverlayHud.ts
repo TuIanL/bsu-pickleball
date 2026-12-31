@@ -150,27 +150,47 @@ function latestSegmentPoint(segments: HudPoint[][]): HudPoint | null {
   return segments.at(-1)?.at(-1) ?? null;
 }
 
+const SPEED_WINDOW_SECONDS = 1;
+/** 超过人能跑出的速度，视为定位跳动，不计入路程。 */
+const MAX_PLAYER_SPEED_M_PER_S = 9;
+
+function median(values: number[]): number {
+  const sorted = [...values].sort((left, right) => left - right);
+  const middle = sorted.length >> 1;
+  return sorted.length % 2 ? sorted[middle] : (sorted[middle - 1] + sorted[middle]) / 2;
+}
+
+/**
+ * 最近 1 秒的平均移动速度。逐帧位置会抖动，直接用相邻两帧（约 1/30 秒）相减会把
+ * 几厘米的抖动放大成每秒十几米，所以先做中值平滑，再按较大的步长累加路程。
+ */
 function resolveSpeed(
   segments: HudPoint[][],
   courtUnit: CourtUnit,
 ): { speedMetersPerSecond: number | null } {
-  const latestSegment = segments.at(-1) ?? [];
-  if (latestSegment.length < 2) return { speedMetersPerSecond: null };
-
-  const latest = latestSegment.at(-1)!;
-  const previous = latestSegment.at(-2)!;
-  const duration = latest.timestampSeconds - previous.timestampSeconds;
-  if (duration <= 0) return { speedMetersPerSecond: null };
-
-  const deltaX = latest.x - previous.x;
-  const deltaY = latest.y - previous.y;
-  const distance = Math.hypot(deltaX, deltaY);
-  if (distance <= 0.01) return { speedMetersPerSecond: 0 };
-
   const metersPerUnit = courtUnit === "ft" ? 0.3048 : courtUnit === "m" ? 1 : null;
-  return {
-    speedMetersPerSecond: metersPerUnit === null ? null : (distance / duration) * metersPerUnit,
-  };
+  const all = segments.flat();
+  const last = all.at(-1);
+  if (metersPerUnit === null || !last) return { speedMetersPerSecond: null };
+  const points = all.filter((point) => point.timestampSeconds >= last.timestampSeconds - SPEED_WINDOW_SECONDS);
+  const radius = Math.min(4, Math.floor(points.length / 6));
+  const smooth = points.map((point, index) => {
+    const near = points.slice(Math.max(0, index - radius), index + radius + 1);
+    return { t: point.timestampSeconds, x: median(near.map((item) => item.x)), y: median(near.map((item) => item.y)) };
+  });
+  const stride = Math.max(1, Math.floor(points.length / 6));
+  let meters = 0;
+  let seconds = 0;
+  for (let index = smooth.length - 1; index - stride >= 0; index -= stride) {
+    const to = smooth[index];
+    const from = smooth[index - stride];
+    const duration = to.t - from.t;
+    const distance = Math.hypot(to.x - from.x, to.y - from.y) * metersPerUnit;
+    if (duration <= 0 || distance / duration > MAX_PLAYER_SPEED_M_PER_S) continue;
+    meters += distance;
+    seconds += duration;
+  }
+  return { speedMetersPerSecond: seconds > 0 ? meters / seconds : null };
 }
 
 function playerKey(track: PipelineTrackPoint): string {
@@ -287,7 +307,9 @@ export function buildVideoOverlayHud(
           config.courtLength,
         ))
         .filter((point): point is HudPoint => point !== null)
-        .sort((left, right) => left.timestampSeconds - right.timestampSeconds);
+        .sort((left, right) => left.timestampSeconds - right.timestampSeconds)
+        // tracks 与 overlay 会各给出同一时刻的同一位置；不去重会让时间差为 0，速度算不出来。
+        .filter((point, index, sorted) => index === 0 || point.timestampSeconds - sorted[index - 1].timestampSeconds > 0.002);
       const segments = splitAtGaps(points, config.maxGapSeconds, config.maxPlayerPoints, config.maxTrailJumpFt);
       const sourceId = playerTracks[0]?.track_id ?? id;
       const latest = latestSegmentPoint(segments);
