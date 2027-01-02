@@ -11,7 +11,7 @@
 #### Scenario: 桌面视频显示 HUD
 
 - **WHEN** 用户打开包含球员投影轨迹的真实分析视频
-- **THEN** 视频右上侧显示球场 HUD 展开按钮，正式球场线、球网、厨房区和边界图例清晰可辨，且 HUD 不覆盖底部播放控件
+- **THEN** 播放控制栏显示球场地图按钮；展开后地图位于画面右侧，正式球场线、球网、厨房区和边界图例清晰可辨，且 HUD 不覆盖底部播放控件
 - **AND** 若当前机位标定资产可用，主视频可显示与画面重合的球场/球网投影层
 
 #### Scenario: 窄屏视频显示 HUD
@@ -23,7 +23,7 @@
 #### Scenario: HUD 默认收起
 
 - **WHEN** 用户打开真实分析视频且尚未主动展开球场 HUD
-- **THEN** 只显示地图展开按钮，不显示完整俯视球场 HUD，避免遮挡视频与播放控件
+- **THEN** 控制栏只显示地图展开按钮，不显示完整俯视球场 HUD，避免遮挡视频与播放控件
 - **AND** 主视频投影层是否显示由球场/球网投影开关独立决定
 
 #### Scenario: 用户展开 HUD 后再次收起
@@ -41,6 +41,12 @@
 - **WHEN** 当前 view 缺少有效的 court calibration 或球网人工标注
 - **THEN** 对应的主视频投影层 SHALL 隐藏并显示可解释的不可用状态
 - **AND** 俯视 HUD、人物框、骨架、球点、球路和播放控件 SHALL 继续按各自资产状态工作
+
+#### Scenario: 地图随画面高度缩放
+
+- **WHEN** 用户在任意画面尺寸或全屏下展开地图
+- **THEN** 地图尺寸和其中文字 SHALL 按画面高度等比缩放，并 SHALL NOT 超出画面或遮挡全屏按钮
+- **AND** 用户 SHALL 能选择小、中、大三档，选择在下次打开时保留
 
 ### Requirement: 同步显示球员移动轨迹
 
@@ -74,7 +80,7 @@
 
 ### Requirement: 显示可解释的球员速度摘要
 
-系统 SHALL 在存在足够连续球员坐标和可确认坐标单位时计算并显示当前位置的速度摘要，不得显示球员移动方向指示。速度单位 SHALL 与输入 coordinate metadata 一致；无法确认单位或点数不足时，系统 SHALL 明确显示速度不可用。
+系统 SHALL 在存在足够连续球员坐标和可确认坐标单位时计算并显示最近约 1 秒的平均移动速度，不得显示球员移动方向指示。同一时刻的重复坐标 SHALL 只计一次，逐帧定位抖动 SHALL NOT 被放大为速度。速度单位 SHALL 与输入 coordinate metadata 一致；无法确认单位或点数不足时，系统 SHALL 明确显示速度不可用。
 
 #### Scenario: 球员速度可计算
 
@@ -85,6 +91,16 @@
 
 - **WHEN** 球员轨迹存在但 artifact 没有可确认的坐标单位
 - **THEN** HUD 不把英尺或像素误标为米每秒，并显示“速度不可用”或等价状态
+
+#### Scenario: 球员短暂缺失
+
+- **WHEN** 某名球员出现过但当前没有足够的新坐标
+- **THEN** 该球员的行 SHALL 保留在原位并显示“看不到”，其他球员的行 SHALL NOT 移动
+
+#### Scenario: 数值刷新频率
+
+- **WHEN** 视频正在播放
+- **THEN** 速度数值 SHALL 每秒最多刷新 2 次
 
 ### Requirement: 显示球的图像轨迹、平面投影和弹跳候选
 
@@ -143,22 +159,22 @@
 
 ### Requirement: HUD 状态和真实数据来源清晰
 
-系统 SHALL 在 HUD 或其相邻状态区域显示当前视频时间、可见球员数量、球层状态和必要的候选/置信度摘要。所有可见轨迹和 marker SHALL 来自当前真实 job artifact；loading、failed、unavailable、no-candidates 和当前时间无点 SHALL 使用不同或可理解的状态文案。
+系统 SHALL 在播放控制栏显示当前视频时间，并在说明面板中显示各图层的状态与原因。画面上 SHALL NOT 常驻显示可见球员数、球层状态或候选数量等技术信息；图层加载失败时 SHALL 在控制栏附近给出提示。所有可见轨迹和 marker SHALL 来自当前真实 job artifact；loading、failed、unavailable 和 no-candidates SHALL 使用不同或可理解的状态文案。
 
 #### Scenario: 真实任务图层正在加载
 
 - **WHEN** 视频已可播放但球员、球或弹跳 artifact 仍在加载
-- **THEN** 视频播放和已可用图层保持交互，HUD 只对对应图层显示 loading 状态
+- **THEN** 视频播放和已可用图层保持交互，对应图层的开关不可用并可查看原因，说明面板显示该图层加载中
 
 #### Scenario: 真实任务图层加载失败
 
 - **WHEN** 某一 artifact 请求失败
-- **THEN** HUD 标记该图层 failed 并保留其他成功加载的图层，不将整个视频区域替换成全页错误状态
+- **THEN** 系统提示该图层失败原因并保留其他成功加载的图层，不将整个视频区域替换成全页错误状态
 
 #### Scenario: 当前状态仅有候选数据
 
 - **WHEN** 任务存在弹跳候选或球轨迹但尚未实现完整击球、回合或得分语义
-- **THEN** HUD 使用“候选”“估算”或等价措辞，不把候选提升为已确认比赛事件
+- **THEN** 说明面板使用“候选”“估算”或等价措辞，不把候选提升为已确认比赛事件
 
 ### Requirement: 高帧率播放期间保持可用性能
 
@@ -307,3 +323,45 @@ Renderer MUST 使用 `display_state` 决定 BOX / POINT / HIDDEN topology，并�
 - **WHEN** renderer 渲染一个 overlay entity
 - **THEN** `player_id` SHALL 决定 identity hue、`display_state` SHALL 决定 topology、`evidence_type` SHALL 决定 provenance style
 - **AND** 三者 MUST NOT 相互重写
+
+### Requirement: 播放控制不遮挡画面
+
+普通模式下，机位、图层开关和播放控制 SHALL 位于视频画面之外。全屏模式下，控制栏 SHALL 浮在画面上下两侧，并在播放中没有操作时自动隐藏。
+
+#### Scenario: 普通模式
+
+- **WHEN** 用户在非全屏状态观看视频
+- **THEN** 机位与图层开关位于画面上方，进度条与播放控制位于画面下方
+
+#### Scenario: 图层开关使用图标
+
+- **WHEN** 用户查看图层开关
+- **THEN** 每个开关 SHALL 只显示可互相区分的图标，开启与关闭状态外观不同
+- **AND** 鼠标悬停或键盘聚焦时 SHALL 显示图层名称
+
+#### Scenario: 全屏自动隐藏
+
+- **WHEN** 全屏播放中约 3 秒没有鼠标、触摸或键盘操作，且鼠标没有停在控制栏上
+- **THEN** 控制栏 SHALL 隐藏
+- **AND** 移动鼠标、触摸、按键或暂停后 SHALL 立即重新出现
+
+### Requirement: 回合间歇不显示球层
+
+存在正式回合切分时，系统 SHALL 只在回合内及其前 0.5 秒、后 1 秒的余量内显示球、球路和落点，且该规则 SHALL 同时作用于视频和小地图，MUST NOT 修改分析数据或回合边界。
+
+#### Scenario: 播放头处于回合间歇
+
+- **WHEN** 播放头不在任何回合及其余量内
+- **THEN** 视频和小地图 SHALL 隐藏球、球路和落点，小地图显示“回合间歇”
+- **AND** 球员位置与尾迹 SHALL 保持显示
+
+#### Scenario: 切分碎片
+
+- **WHEN** 某个回合短于 1 秒且其中没有击球
+- **THEN** 系统 SHALL NOT 因该回合显示球层
+
+#### Scenario: 没有正式回合切分
+
+- **WHEN** 当前任务没有可用的正式回合切分
+- **THEN** 球层 SHALL 按原有规则显示
+
