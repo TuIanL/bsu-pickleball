@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { CaptureSegmentSummary } from "../types/report";
 import {
   buildAutoRallySegments,
+  findBallDisplayRally,
   resolveAutoRallyWindow,
   resolveCompletedRallyWindow,
   resolveNextAutoRallyWindow,
@@ -198,5 +199,38 @@ describe("useAutoRallyPlayback", () => {
     }));
     act(() => result.current.navigateToRally("r1"));
     expect(requestSeek).toHaveBeenCalledWith(536);
+  });
+
+  it("keeps auto-skip working after dragging during playback without moving the drop point", () => {
+    const requestSeek = vi.fn();
+    const { result, rerender } = renderHook(
+      ({ playheadMs, isPlaying }) => useAutoRallyPlayback({
+        segments: [segment("r1", 1, 1000, 3000), segment("r2", 2, 6000, 8000), segment("r3", 3, 9000, 9500)],
+        durationMs: 10000, playheadMs, isPlaying, requestSeek, requestPlay: vi.fn(), requestPause: vi.fn(),
+      }),
+      { initialProps: { playheadMs: 1500, isPlaying: true } },
+    );
+    // 拖进回合内：播完该回合后续播
+    act(() => result.current.markUserNavigation(2000));
+    rerender({ playheadMs: 2500, isPlaying: true });
+    expect(requestSeek).not.toHaveBeenCalled();
+    rerender({ playheadMs: 3000, isPlaying: true });
+    expect(requestSeek).toHaveBeenLastCalledWith(6000);
+    // 拖进间歇：停在落点，播到下一回合结束后再续播
+    act(() => result.current.markUserNavigation(4000));
+    rerender({ playheadMs: 4000, isPlaying: true });
+    rerender({ playheadMs: 7000, isPlaying: true });
+    expect(requestSeek).toHaveBeenCalledTimes(1);
+    rerender({ playheadMs: 8000, isPlaying: true });
+    expect(requestSeek).toHaveBeenLastCalledWith(9000);
+  });
+
+  it("limits ball display to rallies with a short margin and ignores fragments without a hit", () => {
+    const rallies = [segment("r1", 1, 1000, 3000), segment("r2", 2, 6000, 6500)];
+    const at = (ms: number, shots?: { contact_ms: number }[]) => findBallDisplayRally(rallies, ms, 10000, shots)?.id ?? null;
+    expect([400, 500, 2999, 3999, 4000].map((ms) => at(ms, []))).toEqual([null, "r1", "r1", "r1", null]);
+    expect(at(6200, [])).toBeNull();
+    expect(at(6200, [{ contact_ms: 6100 }])).toBe("r2");
+    expect(at(6200)).toBe("r2");
   });
 });

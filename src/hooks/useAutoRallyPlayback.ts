@@ -67,6 +67,32 @@ export function findAutoRallyAtTime(
   }) ?? null;
 }
 
+/** 回合切分的步长是 0.5 秒，边界偏紧：前后各留一点，避免切掉发球准备和最后一拍的落地。 */
+const BALL_DISPLAY_LEAD_MS = 500;
+const BALL_DISPLAY_TAIL_MS = 1000;
+/** 短于此值且没有击球的“回合”是切分碎片，不为它显示球。 */
+const MIN_RALLY_WITHOUT_HIT_MS = 1000;
+
+/** 当前时间应当显示球的回合；返回 null 表示回合间歇。只用于显示，不改变回合边界。 */
+export function findBallDisplayRally(
+  segments: AutoRallySegment[],
+  playheadMs: number,
+  durationMs: number,
+  shots?: readonly { contact_ms?: number | null }[],
+): AutoRallySegment | null {
+  const candidates = segments.filter((segment) => {
+    const endMs = rallyEndMs(segment, durationMs);
+    if (playheadMs < segment.startMs - BALL_DISPLAY_LEAD_MS || playheadMs >= endMs + BALL_DISPLAY_TAIL_MS) return false;
+    return endMs - segment.startMs >= MIN_RALLY_WITHOUT_HIT_MS
+      || !shots
+      || shots.some(({ contact_ms: ms }) => ms != null && ms >= segment.startMs && ms < endMs);
+  });
+  // 相邻回合的余量重叠时，优先真正包含当前时间的回合。
+  return candidates.find((segment) => playheadMs >= segment.startMs && playheadMs < rallyEndMs(segment, durationMs))
+    ?? candidates.at(-1)
+    ?? null;
+}
+
 export function resolveAutoRallyWindow(
   segments: AutoRallySegment[],
   playheadMs: number,
@@ -174,9 +200,14 @@ export function useAutoRallyPlayback({
 
   const markUserNavigation = useCallback((canonicalMs: number) => {
     interruptPlayback();
+    // 播放中拖动后保留落点，但从落点重新建立播放窗口：播完落点之后的那个回合，
+    // 自动跳过继续生效。否则开关显示“开”，却会一直播完整段间歇。
+    if (isPlaying && autoSkipEnabled && !unavailableReason) {
+      playbackWindowRef.current = resolveAutoRallyWindow(segments, canonicalMs, durationMs);
+    }
     const segment = findAutoRallyAtTime(segments, canonicalMs, durationMs);
     setCueCause(segment ? { id: segment.id, ordinal: segment.ordinal, cause: "user", cueKey: ++cueKeyRef.current } : null);
-  }, [durationMs, interruptPlayback, segments]);
+  }, [autoSkipEnabled, durationMs, interruptPlayback, isPlaying, segments, unavailableReason]);
 
   const navigateToRally = useCallback((rallyId: string) => {
     const segment = segments.find((item) => item.id === rallyId);

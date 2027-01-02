@@ -1,6 +1,7 @@
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import type { BallTrajectoryArtifact, BounceEventsArtifact, FusedPlayerOverlayFrame, PipelineTrackPoint, ReconstructedBallTrajectoryArtifact } from "../../types/report";
 import { buildVideoOverlayHud, type HudPoint } from "../../services/videoOverlayHud";
+import { canonicalPlayerNumber } from "../../utils/analysisHelpers";
 import { resolvePlayerIdentityHue } from "../../utils/overlayPresentation";
 
 const COURT_WIDTH_FT = 20;
@@ -20,7 +21,8 @@ interface CourtMinimapProps {
   showBallPoint?: boolean;
   showBallPath?: boolean;
   showBounces?: boolean;
-  className?: string;
+  /** 当前比赛状态（第几回合 / 回合间歇 / 未分析）；没有回合切分时不显示。 */
+  playStateLabel?: string | null;
   /** joint 模式展示权威：fused overlay 逐帧实体，携带 bootstrap 回填真实观测，消除启动窗口小地图空白 */
   overlayFrames?: FusedPlayerOverlayFrame[];
   /** 当前展示机位的观看方向；仅影响 SVG 显示，不改变 canonical 轨迹数据。 */
@@ -76,14 +78,19 @@ function mappedPoint(mapper: PointMapper, point: HudPoint): [number, number] | n
   return mapper.toSvg(point.x, point.y);
 }
 
-function formatSpeed(speedMetersPerSecond: number | null): string {
-  return speedMetersPerSecond === null ? "--" : `${speedMetersPerSecond.toFixed(1)} m/s`;
-}
+const MAP_SIZES = [["small", "小"], ["medium", "中"], ["large", "大"]] as const;
+type MapSize = (typeof MAP_SIZES)[number][0];
+const MAP_SIZE_KEY = "pb-court-map-size";
+/** 数字每秒刷新 2 次，避免逐帧跳动看不清。 */
+const SPEED_REFRESH_PER_SECOND = 2;
 
-function formatTime(seconds: number): string {
-  const minutes = Math.floor(Math.max(0, seconds) / 60);
-  const remainder = Math.floor(Math.max(0, seconds) % 60);
-  return `${String(minutes).padStart(2, "0")}:${String(remainder).padStart(2, "0")}`;
+function readMapSize(): MapSize {
+  try {
+    const saved = window.localStorage.getItem(MAP_SIZE_KEY);
+    return MAP_SIZES.find(([id]) => id === saved)?.[0] ?? "medium";
+  } catch {
+    return "medium";
+  }
 }
 
 export function CourtMinimap({
@@ -96,7 +103,7 @@ export function CourtMinimap({
   showBallPoint = true,
   showBallPath = true,
   showBounces = true,
-  className = "",
+  playStateLabel,
   overlayFrames = [],
   courtOrientation,
 }: CourtMinimapProps) {
@@ -106,6 +113,32 @@ export function CourtMinimap({
     () => buildVideoOverlayHud(tracks, ballTrajectory, bounceEvents, currentTimeSec, { playerTrailSeconds: trailSeconds, overlayFrames, reconstructedBallTrajectory }),
     [ballTrajectory, bounceEvents, currentTimeSec, tracks, trailSeconds, overlayFrames, reconstructedBallTrajectory],
   );
+
+  const [size, setSize] = useState<MapSize>(readMapSize);
+  const selectSize = (next: MapSize) => {
+    setSize(next);
+    try {
+      window.localStorage.setItem(MAP_SIZE_KEY, next);
+    } catch {
+      // 浏览器禁用本地存储时只在本次生效
+    }
+  };
+  const speedTime = Math.floor(currentTimeSec * SPEED_REFRESH_PER_SECOND) / SPEED_REFRESH_PER_SECOND;
+  const speeds = useMemo(
+    () => new Map(buildVideoOverlayHud(tracks, null, null, speedTime, { playerTrailSeconds: 2, staleThresholdSeconds: 1, overlayFrames })
+      .players.map((player) => [player.playerId, player])),
+    [tracks, overlayFrames, speedTime],
+  );
+  // 名单固定为这场出现过的球员，行不会因为某人短暂丢失而跳动。
+  const trackPlayerIds = useMemo(() => {
+    const ids = new Set<string>();
+    for (const track of tracks) {
+      const number = canonicalPlayerNumber(track.track_id);
+      if (number !== null) ids.add(`Player_${number}`);
+    }
+    return ids;
+  }, [tracks]);
+  const roster = [...new Set([...trackPlayerIds, ...hud.players.map((player) => player.playerId)])].sort();
 
   const courtPolygon = useMemo(() => [
     mapper.toSvg(0, 0),
@@ -127,21 +160,28 @@ export function CourtMinimap({
   const netEnd = mapper.toSvg(COURT_WIDTH_FT, COURT_LENGTH_FT / 2);
   const centreTop = mapper.toSvg(COURT_WIDTH_FT / 2, 0);
   const centreBottom = mapper.toSvg(COURT_WIDTH_FT / 2, COURT_LENGTH_FT);
-  const hasData = hud.visiblePlayerCount > 0 || hud.ballPointCount > 0 || hud.bounces.length > 0;
+  // 有任何球员数据就保持地图常在，避免间歇时整块消失又出现。
+  const hasData = roster.length > 0 || hud.ballPointCount > 0 || hud.bounces.length > 0;
 
   if (!hasData) return null;
 
   return (
     <section
       aria-label="球场移动与球路 HUD"
-      className={`w-[7.25rem] overflow-hidden rounded-lg border border-white/20 bg-[var(--ui-display-panel)]/88 shadow-[0_14px_36px_rgba(0,0,0,0.36)] backdrop-blur-md sm:w-36 ${className}`}
+      className="court-map"
+      data-size={size}
       data-testid="court-minimap-hud"
     >
-      <div className="flex items-center justify-between border-b border-white/10 px-2.5 py-2 text-[0.58rem] font-bold tracking-wide text-slate-300">
-        <span className="text-[var(--ui-display-lime)]">COURT HUD</span>
-        <span>{formatTime(currentTimeSec)}</span>
+      <div className="court-map__head">
+        <strong>球场地图</strong>
+        {playStateLabel ? <span data-testid="court-map-state">{playStateLabel}</span> : null}
+        <div aria-label="地图大小" role="group">
+          {MAP_SIZES.map(([id, label]) => (
+            <button aria-label={`地图大小：${label}`} aria-pressed={size === id} key={id} onClick={() => selectSize(id)} type="button">{label}</button>
+          ))}
+        </div>
       </div>
-      <svg className="block h-auto w-full" role="img" viewBox={`0 0 ${VIEW_WIDTH} ${VIEW_HEIGHT}`}>
+      <svg className="block h-auto w-full" role="img" viewBox={`0 7 ${VIEW_WIDTH} ${VIEW_HEIGHT - 14}`}>
         <defs>
           <filter id="court-hud-glow" x="-50%" y="-50%" width="200%" height="200%">
             <feGaussianBlur result="blur" stdDeviation="2.2" />
@@ -197,14 +237,25 @@ export function CourtMinimap({
           const point = mappedPoint(mapper, bounce.point);
           return point ? <g data-testid="hud-bounce" key={bounce.id} opacity={bounce.active ? 1 : 0.38} transform={`translate(${point[0]} ${point[1]})`}><path d="M0,-5 L5,0 L0,5 L-5,0 Z" fill="none" stroke="#FB923C" strokeWidth={bounce.active ? "2" : "1.2"} /><circle fill="#FB923C" r="1.5" /></g> : null;
         }) : null}
-        <text fill="rgba(226,232,240,0.58)" fontSize="5.8" fontWeight="700" x="12" y={(netStart?.[1] ?? 0) - 4}>NET</text>
+        <text fill="rgba(226,232,240,0.58)" fontSize="5.8" fontWeight="700" x="12" y={(netStart?.[1] ?? 0) - 4}>球网</text>
       </svg>
-      <div className="grid grid-cols-2 gap-x-2 border-t border-white/10 px-2.5 py-2 text-[0.57rem] font-semibold text-slate-300">
-        <span>球员 {hud.visiblePlayerCount}</span>
-        <span className="text-right text-[var(--ui-display-lime)]">球 {hud.ballLatest ? "LIVE" : "--"}</span>
-        {hud.players.slice(0, 2).map((player) => <span className="col-span-1 mt-1 text-slate-400" key={player.id}>{player.label} {player.stale ? "丢失" : formatSpeed(player.speedMetersPerSecond)}</span>)}
-        <span className="col-span-1 mt-1 text-right text-slate-400">弹跳 {hud.bounces.length}</span>
-      </div>
+      {roster.length ? (
+        <div className="court-map__speeds">
+          <p>移动速度（米/秒）</p>
+          <dl>
+            {roster.map((playerId) => {
+              const player = speeds.get(playerId);
+              const speed = player && !player.stale ? player.speedMetersPerSecond : null;
+              return (
+                <div data-testid={`court-map-speed-${playerId}`} key={playerId}>
+                  <dt><i style={{ backgroundColor: resolvePlayerIdentityHue(playerId) }} />{playerId.replace("Player_", "P")}</dt>
+                  <dd data-missing={speed === null}>{speed === null ? "看不到" : speed.toFixed(1)}</dd>
+                </div>
+              );
+            })}
+          </dl>
+        </div>
+      ) : null}
     </section>
   );
 }

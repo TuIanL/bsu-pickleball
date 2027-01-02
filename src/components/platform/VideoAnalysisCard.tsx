@@ -1,5 +1,5 @@
 import { strokeLabelHalfWidth, strokeLabelPosition, strokeLabels, type StrokeShot } from "../../services/strokeLabels";
-import { Bone, Box, Tag, CircleDot, CirclePause, Diamond, FastForward, Map, Maximize2, Minimize2, Pause, Play, Route, Ruler, Volume2, VolumeX } from "lucide-react";
+import { Bone, Box, CircleDot, CirclePause, Diamond, FastForward, Grid3x3, Map, Maximize2, Minimize2, Pause, Play, Route, Ruler, Tag, Volume2, VolumeX, type LucideIcon } from "lucide-react";
 import React, { useEffect, useMemo, useRef, useState, type CSSProperties, type ChangeEvent } from "react";
 import { useOverlayPlayback } from "../../hooks/useOverlayPlayback";
 import type {
@@ -38,7 +38,9 @@ import type { DisplayViewGeometry } from "../../types/videoCourtOverlay";
 import { buildCourtOverlayGeometry, buildNetOverlayPoints, clipNetOverlayPointsToCourt } from "../../services/videoCourtOverlay";
 import { VideoCourtOverlay } from "./VideoCourtOverlay";
 import { RallyCueOverlay } from "./RallyCueOverlay";
+import { usePlayerChrome } from "../../hooks/usePlayerChrome";
 import {
+  findBallDisplayRally,
   useAutoRallyPlayback,
   type AutoRallyCue,
   type AutoRallySegment,
@@ -52,6 +54,8 @@ const BALL_PATH_GAP_SECONDS = 0.7;
 const MAX_BALL_PATH_POINTS = 84;
 const HYBRID_SEGMENT_RETENTION_SECONDS = 0.8;
 const EMPTY_AUTO_RALLY_SEGMENTS: AutoRallySegment[] = [];
+const EMPTY_TRACKS: PipelineTrackPoint[] = [];
+const EMPTY_OVERLAY_FRAMES: FusedPlayerOverlayFrame[] = [];
 
 interface VideoAnalysisCardProps {
   compact?: boolean;
@@ -59,18 +63,15 @@ interface VideoAnalysisCardProps {
   ballTrajectory?: BallTrajectoryArtifact | null;
   ballTrajectoryDetail?: string;
   ballTrajectoryLoadState?: OverlayLoadState;
-  ballTrajectoryStatus?: string;
   reconstructedBallTrajectory?: ReconstructedBallTrajectoryArtifact | null;
   trajectoryViewId?: string;
   bounceEvents?: BounceEventsArtifact | null;
   bounceEventsDetail?: string;
   bounceEventsLoadState?: OverlayLoadState;
-  bounceEventsStatus?: string;
   match: MatchSummary;
   players: PlayerMarker[];
   poseOverlayDetail?: string;
   poseOverlayLoadState?: OverlayLoadState;
-  poseOverlayStatus?: string;
   poseOverlay?: PoseOverlayArtifact | null;
   shots?: readonly StrokeShot[];
   serveEvents?: ServeEventsArtifact | null;
@@ -80,13 +81,11 @@ interface VideoAnalysisCardProps {
   timeline: TimelineMarker[];
   trackingOverlayDetail?: string;
   trackingOverlayLoadState?: OverlayLoadState;
-  trackingOverlayStatus?: string;
   trackingOverlay?: TrackingOverlayArtifact | null;
   /** joint 模式正式球员叠加层（multiview-fused-player-overlay.v1），优先于 trackingOverlay */
   fusedPlayerOverlay?: FusedPlayerOverlayArtifact | null;
   fusedPlayerOverlayDetail?: string;
   fusedPlayerOverlayLoadState?: OverlayLoadState;
-  fusedPlayerOverlayStatus?: string;
   /** 当前结果展示视角；与分析任务 referenceViewId 分离。 */
   displayViewId?: string;
   displayViewOptions?: Array<{ id: string; label: string; available: boolean; reason?: string }>;
@@ -108,6 +107,8 @@ interface VideoAnalysisCardProps {
   rallyNavigationRequest?: RallyNavigationRequest | null;
   onPlaybackToggle?: (canonicalPlayheadMs: number, playing: boolean) => void;
   onActiveRallyChange?: (rally: AutoRallyCue | null) => void;
+  /** 本次分析覆盖的 canonical 时间；之外的进度条画斜纹，不当作“没有球”。 */
+  analyzedRangeMs?: { startMs: number; endMs: number } | null;
   headerInfo?: React.ReactNode;
 }
 
@@ -135,18 +136,15 @@ export function VideoAnalysisCard({
   ballTrajectory,
   ballTrajectoryDetail,
   ballTrajectoryLoadState = "idle",
-  ballTrajectoryStatus,
   reconstructedBallTrajectory,
   trajectoryViewId,
   bounceEvents,
   bounceEventsDetail,
   bounceEventsLoadState = "idle",
-  bounceEventsStatus,
   match,
   players,
   poseOverlayDetail,
   poseOverlayLoadState = "idle",
-  poseOverlayStatus,
   poseOverlay,
   shots,
   serveEvents,
@@ -156,12 +154,10 @@ export function VideoAnalysisCard({
   timeline,
   trackingOverlayDetail,
   trackingOverlayLoadState = "idle",
-  trackingOverlayStatus,
   trackingOverlay,
   fusedPlayerOverlay,
   fusedPlayerOverlayDetail,
   fusedPlayerOverlayLoadState = "idle",
-  fusedPlayerOverlayStatus,
   displayViewId,
   displayViewOptions,
   onDisplayViewChange,
@@ -178,28 +174,27 @@ export function VideoAnalysisCard({
   rallyNavigationRequest,
   onPlaybackToggle,
   onActiveRallyChange,
+  analyzedRangeMs,
   headerInfo,
 }: VideoAnalysisCardProps) {
   if (videoSrc) {
     return (
-      <article className="sport-card relative">
-        <VideoCardHeader match={match} headerInfo={headerInfo} />
+      <article className="sport-card relative z-10">
         <RealVideoOverlay
+          headerInfo={headerInfo}
+          analyzedRangeMs={analyzedRangeMs}
           match={match}
           ballTrajectory={ballTrajectory}
           ballTrajectoryDetail={ballTrajectoryDetail}
           ballTrajectoryLoadState={ballTrajectoryLoadState}
-          ballTrajectoryStatus={ballTrajectoryStatus}
           reconstructedBallTrajectory={reconstructedBallTrajectory}
           trajectoryViewId={trajectoryViewId}
           bounceEvents={bounceEvents}
           bounceEventsDetail={bounceEventsDetail}
           bounceEventsLoadState={bounceEventsLoadState}
-          bounceEventsStatus={bounceEventsStatus}
           poseOverlay={poseOverlay}
           poseOverlayDetail={poseOverlayDetail}
           poseOverlayLoadState={poseOverlayLoadState}
-          poseOverlayStatus={poseOverlayStatus}
           shots={shots}
           serveEvents={serveEvents}
           serveEventsDetail={serveEventsDetail}
@@ -208,11 +203,9 @@ export function VideoAnalysisCard({
           trackingOverlay={trackingOverlay}
           trackingOverlayDetail={trackingOverlayDetail}
           trackingOverlayLoadState={trackingOverlayLoadState}
-          trackingOverlayStatus={trackingOverlayStatus}
           fusedPlayerOverlay={fusedPlayerOverlay}
           fusedPlayerOverlayDetail={fusedPlayerOverlayDetail}
           fusedPlayerOverlayLoadState={fusedPlayerOverlayLoadState}
-          fusedPlayerOverlayStatus={fusedPlayerOverlayStatus}
           displayViewId={displayViewId}
           displayViewOptions={displayViewOptions}
           onDisplayViewChange={onDisplayViewChange}
@@ -402,17 +395,14 @@ function RealVideoOverlay({
   ballTrajectory,
   ballTrajectoryDetail,
   ballTrajectoryLoadState = "idle",
-  ballTrajectoryStatus,
   reconstructedBallTrajectory,
   trajectoryViewId,
   bounceEvents,
   bounceEventsDetail,
   bounceEventsLoadState = "idle",
-  bounceEventsStatus,
   poseOverlay,
   poseOverlayDetail,
   poseOverlayLoadState = "idle",
-  poseOverlayStatus,
   shots,
   serveEvents,
   serveEventsDetail,
@@ -421,11 +411,9 @@ function RealVideoOverlay({
   trackingOverlay,
   trackingOverlayDetail,
   trackingOverlayLoadState = "idle",
-  trackingOverlayStatus,
   fusedPlayerOverlay,
   fusedPlayerOverlayDetail,
   fusedPlayerOverlayLoadState = "idle",
-  fusedPlayerOverlayStatus,
   displayViewId,
   displayViewOptions,
   onDisplayViewChange,
@@ -442,22 +430,23 @@ function RealVideoOverlay({
   rallyNavigationRequest,
   onPlaybackToggle,
   onActiveRallyChange,
+  analyzedRangeMs,
+  headerInfo,
 }: {
   match: MatchSummary;
+  analyzedRangeMs?: { startMs: number; endMs: number } | null;
+  headerInfo?: React.ReactNode;
   ballTrajectory?: BallTrajectoryArtifact | null;
   ballTrajectoryDetail?: string;
   ballTrajectoryLoadState?: OverlayLoadState;
-  ballTrajectoryStatus?: string;
   reconstructedBallTrajectory?: ReconstructedBallTrajectoryArtifact | null;
   trajectoryViewId?: string;
   bounceEvents?: BounceEventsArtifact | null;
   bounceEventsDetail?: string;
   bounceEventsLoadState?: OverlayLoadState;
-  bounceEventsStatus?: string;
   poseOverlay?: PoseOverlayArtifact | null;
   poseOverlayDetail?: string;
   poseOverlayLoadState?: OverlayLoadState;
-  poseOverlayStatus?: string;
   shots?: readonly StrokeShot[];
   serveEvents?: ServeEventsArtifact | null;
   serveEventsDetail?: string;
@@ -466,11 +455,9 @@ function RealVideoOverlay({
   trackingOverlay?: TrackingOverlayArtifact | null;
   trackingOverlayDetail?: string;
   trackingOverlayLoadState?: OverlayLoadState;
-  trackingOverlayStatus?: string;
   fusedPlayerOverlay?: FusedPlayerOverlayArtifact | null;
   fusedPlayerOverlayDetail?: string;
   fusedPlayerOverlayLoadState?: OverlayLoadState;
-  fusedPlayerOverlayStatus?: string;
   displayViewId?: string;
   displayViewOptions?: Array<{ id: string; label: string; available: boolean; reason?: string }>;
   onDisplayViewChange?: (viewId: string) => void;
@@ -522,6 +509,7 @@ function RealVideoOverlay({
   const [showCourtOverlay, setShowCourtOverlay] = useState(true);
   const [showNetOverlay, setShowNetOverlay] = useState(true);
   const [showCourtHud, setShowCourtHud] = useState(false);
+  const { chromeVisible, chromeProps, chromeBarProps } = usePlayerChrome(isFullscreen && isPlaying);
   const geometryIdentity = `${displayViewId ?? ""}:${displayViewGeometry?.videoId ?? ""}:${videoSrc}`;
   const [activeGeometryIdentity, setActiveGeometryIdentity] = useState(geometryIdentity);
   const geometryIdentityRef = useRef(geometryIdentity);
@@ -653,10 +641,6 @@ function RealVideoOverlay({
     [canonicalTime, selectedPoseOverlay]
   );
 
-  const boxCount = useFusedOverlay
-    ? ((fusedRenderFrame?.frame?.players?.length ?? 0) + (fusedRenderFrame?.frame?.anonymous_observations?.length ?? 0))
-    : (detectionRenderFrame?.detections.length ?? 0);
-  const skeletonCount = poseRenderFrame?.frame?.subjects.length ?? 0;
   const poseInGap = poseRenderFrame?.inGap ?? false;
   // Basic 2D jobs deliberately publish no 3D reconstruction. Its unavailable
   // placeholder must not suppress the measured points from the selected view.
@@ -691,22 +675,24 @@ function RealVideoOverlay({
     () => resolveVisibleBounceMarkers(allBounceMarkers, canonicalTime),
     [allBounceMarkers, canonicalTime]
   );
-  const ballCount = currentBallSamples.length;
+  // 只影响显示：回合间歇里拿着球走动不是比赛，不画球；分析数据原样保留。
+  const ballRally = useMemo(
+    () => findBallDisplayRally(autoRallySegments ?? EMPTY_AUTO_RALLY_SEGMENTS, canonicalTime * 1000, canonicalDurationMs, shots),
+    [autoRallySegments, canonicalTime, canonicalDurationMs, shots],
+  );
+  const hasRallySegments = Boolean(autoRallySegments?.length) && !autoSkipUnavailableReason;
+  const ballInPlay = !hasRallySegments || ballRally !== null;
+  const outsideAnalysis = Boolean(analyzedRangeMs)
+    && (canonicalTime * 1000 < analyzedRangeMs!.startMs || canonicalTime * 1000 > analyzedRangeMs!.endMs);
+  const playStateLabel = outsideAnalysis
+    ? "未分析"
+    : hasRallySegments ? (ballRally ? `第 ${ballRally.ordinal} 回合` : "回合间歇") : null;
   const boxesAvailable = useFusedOverlay
     ? Boolean(selectedFusedOverlay?.frames.some((frame) => frame.players.length > 0))
     : Boolean(targetTrackingOverlay?.frames.some((frame) => frame.detections.length > 0));
   const skeletonAvailable = Boolean(selectedPoseOverlay?.frames.some((frame) => frame.subjects.length));
   const ballAvailable = hasUsableHybridBallSamples(reconstructedBallTrajectory, trajectoryViewId) || hasUsableBallSamples(selectedBallTrajectory);
   const bounceAvailable = Boolean(allBounceMarkers.length);
-  const trackingStatusLabel = useFusedOverlay
-    ? resolveLayerStatus(fusedPlayback.error ? "failed" : fusedPlayback.loading ? "loading" : fusedPlayerOverlayLoadState, selectedFusedOverlay?.status ?? fusedPlayerOverlayStatus)
-    : resolveLayerStatus(trackingOverlayLoadState, trackingOverlay?.status ?? trackingOverlayStatus);
-  const poseStatusLabel = resolveLayerStatus(posePlayback.error ? "failed" : posePlayback.loading ? "loading" : poseOverlayLoadState, selectedPoseOverlay?.status ?? (poseOverlay ? "unavailable" : poseOverlayStatus));
-  const ballStatusLabel = resolveLayerStatus(
-    ballTrajectoryLoadState,
-    activeReconstructedBallTrajectory?.display_trajectory_status ?? selectedBallTrajectory?.status ?? (ballTrajectory ? "unavailable" : ballTrajectoryStatus),
-  );
-  const bounceStatusLabel = resolveLayerStatus(bounceEventsLoadState, bounceEvents?.status ?? bounceEventsStatus);
   const trackingDetail = useFusedOverlay
     ? !boxesAvailable && selectedFusedOverlay?.frames.length
       ? "该产物只有时间帧记录，没有可用人物框；需要重新计算人物跟踪。"
@@ -721,6 +707,15 @@ function RealVideoOverlay({
   const bounceDetail = layerDetail(bounceEventsLoadState, bounceEvents?.detail ?? bounceEventsDetail, "弹跳候选 marker");
   const serveDetail = layerDetail(serveEventsLoadState, serveEvents?.detail ?? serveEventsDetail, "发球候选 marker");
   const serveStatus = resolveLayerStatus(serveEventsLoadState, serveEvents?.status ?? serveEventsStatus);
+  const layerNotice = fusedPlayback.error
+    || posePlayback.error
+    || (fusedPlayerOverlayLoadState === "failed" || (!useFusedOverlay && trackingOverlayLoadState === "failed") ? trackingDetail : "")
+    || (poseOverlayLoadState === "failed" ? poseDetail : "")
+    || (ballTrajectoryLoadState === "failed" ? ballDetail : "")
+    || (bounceEventsLoadState === "failed" ? bounceDetail : "")
+    || displayViewNotice;
+  const mapAvailable = Boolean(pipelineTracks?.length || useFusedOverlay || ballAvailable || bounceAvailable);
+  const hasScore = Boolean(match.score) && match.score !== "MVP";
   const fullscreenSupported = typeof document !== "undefined" && Boolean(document.fullscreenEnabled);
   const legacyProgress = duration > 0 ? Math.min(100, Math.max(0, (currentTime / duration) * 100)) : 0;
   const progress = autoRallySegments !== undefined && canonicalDurationMs > 0
@@ -1014,12 +1009,56 @@ function RealVideoOverlay({
   };
 
   return (
-    <div className="bg-[var(--ui-display-panel)]">
-      <div
-        className="relative aspect-video overflow-hidden bg-[var(--ui-display-panel)] data-[fullscreen=true]:aspect-auto data-[fullscreen=true]:h-screen data-[fullscreen=true]:w-screen"
-        data-fullscreen={isFullscreen}
-        ref={containerRef}
-      >
+    <div
+      className="video-player"
+      data-chrome={chromeVisible ? "visible" : "hidden"}
+      data-fullscreen={isFullscreen}
+      ref={containerRef}
+      {...chromeProps}
+    >
+      <div className="video-player__top" {...chromeBarProps}>
+        {displayViewOptions && displayViewOptions.length > 1 ? (
+          <div aria-label="机位" className="video-player__views" role="group">
+            {displayViewOptions.map((option) => (
+              <button
+                aria-pressed={option.id === displayViewId}
+                disabled={!option.available}
+                key={option.id}
+                onClick={() => switchDisplayView(option.id)}
+                title={option.available ? `切换到${option.label}` : option.reason}
+                type="button"
+              >
+                {option.label}
+              </button>
+            ))}
+          </div>
+        ) : null}
+        {hasScore ? <strong className="video-player__score">{match.score}</strong> : null}
+        <div aria-label="视频分析图层" className="video-player__layers" role="group">
+          <OverlayToggle active={showBoxes} available={boxesAvailable} icon={Box} label="球员框"
+            onClick={() => setShowBoxes((value) => !value)} unavailableReason={trackingDetail} />
+          <OverlayToggle active={showSkeleton} available={skeletonAvailable} icon={Bone} label="骨架"
+            onClick={() => setShowSkeleton((value) => !value)} unavailableReason={poseDetail} />
+          <OverlayToggle active={showStrokes} available={useFusedOverlay && Boolean(shots?.length)} icon={Tag} label="动作"
+            onClick={() => setShowStrokes((value) => !value)} unavailableReason="暂无动作标签" />
+          <OverlayToggle active={showBallPoint} available={ballAvailable} icon={CircleDot} label="球"
+            onClick={() => setShowBallPoint((value) => !value)} unavailableReason={ballDetail} />
+          <OverlayToggle active={showBallPath} available={ballAvailable} icon={Route} label="球路"
+            onClick={() => setShowBallPath((value) => !value)} unavailableReason={ballDetail} />
+          <OverlayToggle active={showBounces} available={bounceAvailable} icon={Diamond} label="落点"
+            onClick={() => setShowBounces((value) => !value)} unavailableReason={bounceDetail} />
+          <OverlayToggle active={showCourtOverlay} available={courtOverlayAvailable} icon={Ruler} label="场地线"
+            onClick={() => setShowCourtOverlay((value) => !value)}
+            unavailableReason={geometryForActiveView?.courtDetail ?? displayViewGeometry?.courtDetail ?? "正在读取场地标定"} />
+          <OverlayToggle active={showNetOverlay} available={netOverlayAvailable} icon={Grid3x3} label="球网"
+            onClick={() => setShowNetOverlay((value) => !value)}
+            unavailableReason={geometryForActiveView?.netDetail ?? displayViewGeometry?.netDetail ?? "正在读取球网标定"} />
+        </div>
+        {headerInfo}
+        {layerNotice ? <p className="video-player__notice" role="status">{layerNotice}</p> : null}
+      </div>
+
+      <div className="video-player__stage">
         <video
           className="absolute inset-0 h-full w-full bg-black object-contain"
           key={`${activeVideoSrc ?? "no-src"}-${reloadKey}`}
@@ -1170,7 +1209,7 @@ function RealVideoOverlay({
           </g>
         ))}
 
-        {showBallPath ? ballPathSegments.map((segment, segmentIndex) => segment.slice(1).map((sample, index) => {
+        {showBallPath && ballInPlay ? ballPathSegments.map((segment, segmentIndex) => segment.slice(1).map((sample, index) => {
           const previous = segment[index];
           const [x1, y1] = previous.image_xy;
           const [x2, y2] = sample.image_xy;
@@ -1198,7 +1237,7 @@ function RealVideoOverlay({
           );
         })) : null}
 
-        {showBallPoint ? currentBallSamples.map((sample) => {
+        {showBallPoint && ballInPlay ? currentBallSamples.map((sample) => {
           const [x, y] = sample.image_xy;
           return (
             <g data-testid="video-ball-current" key={`${sample.frame_index}-${sample.timestamp_sec}`}>
@@ -1215,7 +1254,7 @@ function RealVideoOverlay({
           );
         }) : null}
 
-        {showBallPath ? ballPathSegments.flatMap((segment, segmentIndex) => {
+        {showBallPath && ballInPlay ? ballPathSegments.flatMap((segment, segmentIndex) => {
           const last = segment.at(-1);
           if (!last?.endpointType) return [];
           const [x, y] = last.image_xy;
@@ -1231,7 +1270,7 @@ function RealVideoOverlay({
           return [<circle data-testid="video-ball-endpoint-unknown" key={`endpoint-${segmentIndex}`} cx={x} cy={y} fill="#D9FF3F" opacity="0.24" r={Math.max(5, source.width * 0.004)} />];
         }) : null}
 
-        {showBounces && visibleBounceMarkers.map((event) => {
+        {showBounces && ballInPlay && visibleBounceMarkers.map((event) => {
           const [x, y] = event.image_xy;
           return (
             <g data-testid="video-bounce" key={event.event_id}>
@@ -1249,290 +1288,132 @@ function RealVideoOverlay({
 
         </svg>
 
-        <div className="absolute left-4 top-4 rounded-2xl border border-white/10 bg-black/50 px-3 py-2 backdrop-blur">
-        <p className="text-xs font-semibold text-slate-400">{match.teams}</p>
-        <strong className="text-sm text-white">{match.venue}</strong>
-        </div>
-
-        {displayViewOptions && displayViewOptions.length > 1 ? (
-          <div className="absolute left-4 top-[4.8rem] z-20 flex items-center gap-1 rounded-xl border border-white/10 bg-black/55 p-1 backdrop-blur">
-            <span className="px-2 text-[0.65rem] font-bold text-white/60">主视角</span>
-            {displayViewOptions.map((option) => (
-              <button
-                aria-pressed={option.id === displayViewId}
-                className={`rounded-lg px-2.5 py-1.5 text-xs font-black transition ${
-                  option.id === displayViewId ? "bg-[var(--ui-brand-solid)] text-[var(--ui-display-ink)]" : "text-white/80 hover:bg-white/10"
-                } ${!option.available ? "cursor-not-allowed opacity-45" : ""}`}
-                disabled={!option.available}
-                key={option.id}
-                onClick={() => switchDisplayView(option.id)}
-                title={option.available ? `切换到${option.label}` : option.reason}
-                type="button"
-              >
-                {option.label}
-              </button>
-            ))}
+        {showCourtHud ? (
+          <div className="video-player__map">
+            <CourtMinimapErrorBoundary>
+              <CourtMinimap
+                ballTrajectory={ballTrajectory}
+                reconstructedBallTrajectory={reconstructedBallTrajectory}
+                bounceEvents={bounceEvents}
+                playStateLabel={playStateLabel}
+                showBallPath={showBallPath && ballInPlay}
+                showBallPoint={showBallPoint && ballInPlay}
+                showBounces={showBounces && ballInPlay}
+                tracks={pipelineTracks ?? EMPTY_TRACKS}
+                currentTimeSec={canonicalTime}
+                courtOrientation={displayCourtOrientation}
+                trailSeconds={3}
+                overlayFrames={selectedFusedOverlay?.frames ?? EMPTY_OVERLAY_FRAMES}
+              />
+            </CourtMinimapErrorBoundary>
           </div>
         ) : null}
-        {displayViewNotice || fusedPlayback.error || posePlayback.error ? (
-          <p className="absolute left-4 top-[7.8rem] z-20 max-w-[18rem] rounded-lg bg-black/55 px-2 py-1 text-[0.65rem] font-semibold text-[var(--ui-display-amber)]">
-            {fusedPlayback.error || posePlayback.error || displayViewNotice}
-          </p>
-        ) : null}
+      </div>
 
-        <div aria-label="视频分析图层" className="absolute right-2 top-2 z-20 flex max-w-[calc(100%-1rem)] flex-wrap justify-end gap-1.5 sm:right-4 sm:top-4">
-          <OverlayToggle
-            active={showBoxes}
-            available={boxesAvailable}
-            icon={<Box size={15} aria-hidden="true" />}
-            label="人体框"
-            onClick={() => setShowBoxes((value) => !value)}
-            tone="green"
-            unavailableReason={trackingDetail}
-          />
-          <OverlayToggle
-            active={showSkeleton}
-            available={skeletonAvailable}
-            icon={<Bone size={15} aria-hidden="true" />}
-            label="骨架"
-            onClick={() => setShowSkeleton((value) => !value)}
-            tone="blue"
-            unavailableReason={poseDetail}
-          />
-          <OverlayToggle
-            active={showStrokes}
-            available={useFusedOverlay && Boolean(shots?.length)}
-            icon={<Tag size={15} aria-hidden="true" />}
-            label="动作标签"
-            onClick={() => setShowStrokes((value) => !value)}
-            tone="lime"
-            unavailableReason="暂无动作标签"
-          />
-          <OverlayToggle
-            active={showBallPoint}
-            available={ballAvailable}
-            icon={<CircleDot size={15} aria-hidden="true" />}
-            label="球点"
-            onClick={() => setShowBallPoint((value) => !value)}
-            tone="lime"
-            unavailableReason={ballDetail}
-          />
-          <OverlayToggle
-            active={showBallPath}
-            available={ballAvailable}
-            icon={<Route size={15} aria-hidden="true" />}
-            label="球路"
-            onClick={() => setShowBallPath((value) => !value)}
-            tone="lime"
-            unavailableReason={ballDetail}
-          />
-          <OverlayToggle
-            active={showBounces}
-            available={bounceAvailable}
-            icon={<Diamond size={15} aria-hidden="true" />}
-            label="弹跳候选"
-            onClick={() => setShowBounces((value) => !value)}
-            tone="orange"
-            unavailableReason={bounceDetail}
-          />
-          <OverlayToggle
-            active={showCourtOverlay}
-            available={courtOverlayAvailable}
-            icon={<Ruler size={15} aria-hidden="true" />}
-            label="球场投影"
-            onClick={() => setShowCourtOverlay((value) => !value)}
-            tone="green"
-            unavailableReason={geometryForActiveView?.courtDetail ?? displayViewGeometry?.courtDetail ?? "正在读取场地标定"}
-          />
-          <OverlayToggle
-            active={showNetOverlay}
-            available={netOverlayAvailable}
-            icon={<Route size={15} aria-hidden="true" />}
-            label="球网投影"
-            onClick={() => setShowNetOverlay((value) => !value)}
-            tone="orange"
-            unavailableReason={geometryForActiveView?.netDetail ?? displayViewGeometry?.netDetail ?? "正在读取球网标定"}
+      <div className="video-player__bottom" {...chromeBarProps}>
+        <div className="video-player__progress">
+          {autoRallyBandsEnabled ? (
+            <div
+              aria-hidden="true"
+              className="video-player__bands"
+              data-auto-rally-bands="true"
+            >
+              <span className="absolute inset-0 bg-[#8a96a3]" />
+              {autoRallySegments?.map((band) => {
+                if (!Number.isFinite(band.startMs) || (band.endMs != null && !Number.isFinite(band.endMs))) return null;
+                const start = Math.max(0, Math.min(band.startMs, canonicalDurationMs));
+                const end = Math.max(0, Math.min(band.endMs ?? canonicalDurationMs, canonicalDurationMs));
+                if (end <= start) return null;
+                const active = autoRallyPlayback.activeRally?.id === band.id;
+                return (
+                  <span
+                    className="absolute inset-y-0"
+                    data-active={active ? "true" : "false"}
+                    data-auto-rally-band={band.id}
+                    key={band.id}
+                    style={{
+                      left: bandScale(start),
+                      width: bandScale(end - start),
+                      backgroundColor: active ? "#D9FF3F" : "#22C55E",
+                    }}
+                  />
+                );
+              })}
+              {analyzedRangeMs ? (
+                <>
+                  <span className="video-player__unanalyzed" style={{ left: 0, width: bandScale(analyzedRangeMs.startMs) }} />
+                  <span className="video-player__unanalyzed" data-unanalyzed="true" style={{ left: bandScale(analyzedRangeMs.endMs), right: 0 }} />
+                </>
+              ) : null}
+              <span
+                className="absolute inset-y-0 left-0 bg-black/30"
+                data-auto-rally-played="true"
+                style={{ width: `${progress}%` }}
+              />
+            </div>
+          ) : null}
+          <input
+            aria-label="视频播放进度"
+            aria-valuetext={`${formatSeconds(canonicalTime)} / ${formatSeconds(canonicalDurationMs / 1000)}`}
+            className={autoRallyBandsEnabled ? "rally-band-progress" : "accent-[var(--ui-brand)]"}
+            max="100"
+            min="0"
+            onChange={handleProgressChange}
+            step="0.1"
+            type="range"
+            value={progress}
           />
         </div>
-
-        {(pipelineTracks?.length || useFusedOverlay || ballAvailable || bounceAvailable) ? (
-          <div className="absolute right-2 top-12 z-10 flex origin-top-right flex-col items-end gap-1.5 scale-[0.82] shadow-black/20 sm:right-4 sm:top-14 sm:scale-100">
+        <div className="video-player__controls">
+          <button aria-label={isPlaying ? "暂停视频" : "播放视频"} className="video-player__icon" onClick={togglePlayback} type="button">
+            {isPlaying ? <Pause fill="currentColor" aria-hidden="true" /> : <Play fill="currentColor" aria-hidden="true" />}
+          </button>
+          <button aria-label={isMuted ? "打开声音" : "静音视频"} className="video-player__icon" onClick={toggleMuted} type="button">
+            {isMuted ? <VolumeX aria-hidden="true" /> : <Volume2 aria-hidden="true" />}
+          </button>
+          <span className="video-player__time">{formatSeconds(canonicalTime)} / {formatSeconds(canonicalDurationMs / 1000)}</span>
+          {playStateLabel ? <span className="video-player__rally" data-in-rally={ballRally !== null}>{playStateLabel}</span> : null}
+          <span className="flex-1" />
+          {autoRallySegments !== undefined ? (
+            <button
+              aria-label="自动跳过非比赛时间"
+              aria-pressed={autoRallyPlayback.autoSkipEnabled && !autoRallyPlayback.autoSkipUnavailableReason}
+              className="video-player__chip"
+              disabled={Boolean(autoRallyPlayback.autoSkipUnavailableReason)}
+              onClick={() => autoRallyPlayback.setAutoSkipEnabled((enabled) => !enabled)}
+              title={autoRallyPlayback.autoSkipUnavailableReason ?? (autoRallyPlayback.autoSkipEnabled ? "自动跳过非比赛时间：已开启" : "自动跳过非比赛时间：已关闭")}
+              type="button"
+            >
+              <FastForward aria-hidden="true" />
+              自动跳过非比赛时间{autoRallyPlayback.autoSkipUnavailableReason ? "：不可用" : autoRallyPlayback.autoSkipEnabled ? "：开" : "：关"}
+            </button>
+          ) : null}
+          {mapAvailable ? (
             <button
               aria-expanded={showCourtHud}
               aria-label={showCourtHud ? "收起球场地图" : "展开球场地图"}
-              className={`flex items-center gap-1.5 rounded-md border px-2 py-1.5 text-[0.68rem] font-bold backdrop-blur transition focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--ui-display-lime)] ${
-                showCourtHud
-                  ? "border-[var(--ui-display-lime)]/60 bg-[var(--ui-display-lime)]/18 text-[var(--ui-display-lime)]"
-                  : "border-white/15 bg-black/50 text-white hover:bg-black/70"
-              }`}
+              aria-pressed={showCourtHud}
+              className="video-player__chip"
               onClick={() => setShowCourtHud((value) => !value)}
               type="button"
             >
-              <Map size={14} aria-hidden="true" />
+              <Map aria-hidden="true" />
               球场地图
             </button>
-            {showCourtHud ? (
-              <div className="max-h-[min(24rem,calc(100vh-15rem))] overflow-y-auto rounded-lg">
-                <CourtMinimapErrorBoundary>
-                  <CourtMinimap
-                    ballTrajectory={ballTrajectory}
-                    reconstructedBallTrajectory={reconstructedBallTrajectory}
-                    bounceEvents={bounceEvents}
-                    showBallPath={showBallPath}
-                    showBallPoint={showBallPoint}
-                    showBounces={showBounces}
-                    tracks={pipelineTracks ?? []}
-                    currentTimeSec={canonicalTime}
-                    courtOrientation={displayCourtOrientation}
-                    trailSeconds={3}
-                    overlayFrames={selectedFusedOverlay?.frames ?? []}
-                  />
-                </CourtMinimapErrorBoundary>
-              </div>
-            ) : null}
-          </div>
-        ) : null}
-
-        <div className="absolute bottom-24 left-4 rounded-2xl border border-white/10 bg-black/50 px-3 py-2 text-white backdrop-blur">
-        <p className="text-xs font-semibold text-slate-400">
-          {formatSeconds(canonicalTime)} · {boxCount} 个框 · {skeletonCount} 组骨架
-          {ballTrajectoryLoadState !== "idle" ? ` · ${ballCount ? "球可见" : "球层无当前点"}` : ""}
-        </p>
-        <strong className="text-sm">{match.currentRally}</strong>
-        {boxCount === 0 || skeletonCount === 0 ? (
-          <p className="mt-1 max-w-sm text-[0.68rem] font-semibold text-slate-300">
-            {boxCount === 0
-              ? statusCopy(trackingStatusLabel, trackingDetail)
-              : statusCopy(poseStatusLabel, poseDetail)}
-          </p>
-        ) : null}
-        {ballTrajectoryLoadState !== "idle" && !ballCount ? (
-          <p className="mt-1 max-w-sm text-[0.68rem] font-semibold text-slate-300">
-            球轨迹：{statusCopy(ballStatusLabel, ballDetail)}
-          </p>
-        ) : null}
-        {displayViewGeometry && (!courtOverlayAvailable || !netOverlayAvailable) ? (
-          <p className="mt-1 max-w-sm text-[0.68rem] font-semibold text-slate-300">
-            投影状态：{courtOverlayAvailable ? "球场可用" : displayViewGeometry.courtDetail} · {netOverlayAvailable ? "球网可用" : displayViewGeometry.netDetail}
-          </p>
-        ) : null}
-        {ballCount ? <p className="mt-1 max-w-sm text-[0.68rem] font-semibold text-slate-300">图像空间球路 · 小地图为球场平面投影 · 视觉估算</p> : null}
-        </div>
-
-        <div className="absolute inset-x-4 bottom-4 flex flex-col gap-3 sm:left-auto sm:right-4 sm:w-[min(30rem,calc(100%-2rem))]">
-          <div className="rounded-2xl border border-white/10 bg-black/50 p-3 text-white backdrop-blur">
-          <div className="flex items-center gap-3">
-            <button
-              aria-label={isPlaying ? "暂停视频" : "播放视频"}
-              className="grid size-9 place-items-center rounded-full border border-white/15 bg-white/10 text-white transition hover:bg-white/20"
-              onClick={togglePlayback}
-              type="button"
-            >
-              {isPlaying ? <Pause size={17} fill="currentColor" aria-hidden="true" /> : <Play size={17} fill="currentColor" aria-hidden="true" />}
-            </button>
-            <button
-              aria-label={isMuted ? "打开声音" : "静音视频"}
-              className="grid size-9 place-items-center rounded-full border border-white/15 bg-white/10 text-white transition hover:bg-white/20"
-              onClick={toggleMuted}
-              type="button"
-            >
-              {isMuted ? <VolumeX size={17} aria-hidden="true" /> : <Volume2 size={17} aria-hidden="true" />}
-            </button>
-            <span className="w-24 text-xs font-bold text-slate-200">
-              {formatSeconds(canonicalTime)} / {formatSeconds(canonicalDurationMs / 1000)}
-            </span>
-            <div className="relative flex-1">
-              {autoRallyBandsEnabled ? (
-                <div
-                  aria-hidden="true"
-                  className="pointer-events-none absolute inset-0 overflow-hidden rounded-full"
-                  data-auto-rally-bands="true"
-                >
-                  <span className="absolute inset-0 bg-slate-600" />
-                  {autoRallySegments?.map((band) => {
-                    if (!Number.isFinite(band.startMs) || (band.endMs != null && !Number.isFinite(band.endMs))) return null;
-                    const start = Math.max(0, Math.min(band.startMs, canonicalDurationMs));
-                    const end = Math.max(0, Math.min(band.endMs ?? canonicalDurationMs, canonicalDurationMs));
-                    if (end <= start) return null;
-                    const active = autoRallyPlayback.activeRally?.id === band.id;
-                    return (
-                      <span
-                        className="absolute inset-y-0"
-                        data-active={active ? "true" : "false"}
-                        data-auto-rally-band={band.id}
-                        key={band.id}
-                        style={{
-                          left: bandScale(start),
-                          width: bandScale(end - start),
-                          backgroundColor: active ? "#D9FF3F" : "#22C55E",
-                        }}
-                      />
-                    );
-                  })}
-                  <span
-                    className="absolute inset-y-0 left-0 bg-white/25"
-                    data-auto-rally-played="true"
-                    style={{ width: `${progress}%` }}
-                  />
-                </div>
-              ) : null}
-              <input
-                aria-label="视频播放进度"
-                className={`relative z-10 h-2 w-full ${autoRallyBandsEnabled ? "rally-band-progress" : "accent-[var(--ui-brand)]"}`}
-                max="100"
-                min="0"
-                onChange={handleProgressChange}
-                step="0.1"
-                type="range"
-                value={progress}
-              />
-            </div>
-            <button
-              aria-label={isFullscreen ? "退出全屏" : "全屏播放"}
-              className="grid size-9 place-items-center rounded-full border border-white/15 bg-white/10 text-white transition hover:bg-white/20 disabled:cursor-not-allowed disabled:opacity-45"
-              disabled={!fullscreenSupported}
-              onClick={toggleFullscreen}
-              type="button"
-            >
-              {isFullscreen ? <Minimize2 size={17} aria-hidden="true" /> : <Maximize2 size={17} aria-hidden="true" />}
-            </button>
-          </div>
-          <div className="mt-2 h-1 rounded-full bg-white/15">
-            <span className="block h-full rounded-full bg-[var(--ui-brand-solid)]" style={{ width: `${progress}%` }} />
-          </div>
-          {autoRallySegments !== undefined ? (
-            <div className="mt-2 flex items-center justify-between gap-2">
-              <button
-                aria-label="自动跳过非比赛时间"
-                aria-pressed={autoRallyPlayback.autoSkipEnabled}
-                className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[0.68rem] font-bold transition disabled:cursor-not-allowed disabled:opacity-45 ${autoRallyPlayback.autoSkipEnabled ? "border-lime-300/40 bg-lime-300/15 text-lime-100" : "border-white/15 bg-white/10 text-slate-200"}`}
-                disabled={Boolean(autoRallyPlayback.autoSkipUnavailableReason)}
-                onClick={() => autoRallyPlayback.setAutoSkipEnabled((enabled) => !enabled)}
-                title={autoRallyPlayback.autoSkipUnavailableReason ?? (autoRallyPlayback.autoSkipEnabled ? "自动跳过非比赛时间：已开启" : "自动跳过非比赛时间：已关闭")}
-                type="button"
-              >
-                <FastForward size={13} aria-hidden="true" />
-                自动跳过非比赛时间
-              </button>
-              {autoRallyPlayback.autoSkipUnavailableReason ? (
-                <span className="min-w-0 truncate text-[0.65rem] text-slate-300" role="status">
-                  {autoRallyPlayback.autoSkipUnavailableReason}
-                </span>
-              ) : null}
-            </div>
           ) : null}
-            {serveRallyStripEnabled && serveEventsLoadState !== "idle" ? (
-              <p className="mt-2 text-[0.68rem] font-semibold text-slate-300">
-                发球候选：{serveMarkers.length ? `${serveMarkers.length} 个候选` : statusCopy(serveStatus, serveDetail)}
-              </p>
-            ) : null}
-            {bounceEventsLoadState !== "idle" ? (
-              <p className="mt-1 text-[0.68rem] font-semibold text-slate-300">
-                弹跳候选：{allBounceMarkers.length ? `${allBounceMarkers.length} 个候选 · 当前显示 ${visibleBounceMarkers.length} 个 · 仅供复盘` : statusCopy(bounceStatusLabel, bounceDetail)}
-              </p>
-            ) : null}
-          </div>
+          <button
+            aria-label={isFullscreen ? "退出全屏" : "全屏播放"}
+            className="video-player__icon"
+            disabled={!fullscreenSupported}
+            onClick={toggleFullscreen}
+            type="button"
+          >
+            {isFullscreen ? <Minimize2 aria-hidden="true" /> : <Maximize2 aria-hidden="true" />}
+          </button>
         </div>
+        {autoRallySegments !== undefined && autoRallyPlayback.autoSkipUnavailableReason ? (
+          <p className="video-player__hint" role="status">{autoRallyPlayback.autoSkipUnavailableReason}</p>
+        ) : null}
       </div>
       {serveRallyStripEnabled ? (
         <ServeRallyStrip
@@ -1622,38 +1503,31 @@ export function ServeRallyStrip({
 function OverlayToggle({
   active,
   available,
-  icon,
+  icon: Icon,
   label,
   onClick,
-  tone,
   unavailableReason,
 }: {
   active: boolean;
   available: boolean;
-  icon: React.ReactNode;
+  icon: LucideIcon;
   label: string;
   onClick: () => void;
-  tone: "blue" | "green" | "lime" | "orange";
   unavailableReason: string;
 }) {
-  const activeClasses = {
-    blue: "border-[var(--ui-info)]/60 bg-[var(--ui-info-solid)]/25 text-[var(--ui-display-blue)]",
-    green: "border-[var(--ui-brand)]/60 bg-[var(--ui-brand-solid)]/22 text-[var(--ui-display-lime)]",
-    lime: "border-[var(--ui-display-lime)]/60 bg-[var(--ui-display-lime)]/18 text-[var(--ui-display-lime)]",
-    orange: "border-[var(--ui-stage)]/60 bg-[var(--ui-stage)]/20 text-[var(--ui-display-amber)]",
-  }[tone];
-
+  const name = available ? `${active ? "隐藏" : "显示"}${label}` : `${label}不可用`;
   return (
     <button
-      aria-label={available ? `${active ? "隐藏" : "显示"}${label}` : `${label}不可用`}
-      aria-pressed={active}
-      className={`grid size-8 place-items-center rounded-md border backdrop-blur transition focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--ui-display-lime)] disabled:cursor-not-allowed disabled:opacity-45 ${active ? activeClasses : "border-white/15 bg-black/50 text-white"}`}
+      aria-label={name}
+      aria-pressed={active && available}
+      className="video-player__layer"
+      data-tip={available ? label : name}
       disabled={!available}
       onClick={onClick}
-      title={available ? `${active ? "隐藏" : "显示"}${label}` : unavailableReason}
+      title={available ? undefined : unavailableReason}
       type="button"
     >
-      {icon}
+      <Icon aria-hidden="true" />
     </button>
   );
 }

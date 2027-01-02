@@ -122,4 +122,17 @@ describe("buildVideoOverlayHud", () => {
     expect(result.ballSegments).toHaveLength(1);
     expect(result.ballSegments[0]).toHaveLength(2);
   });
+
+  it("averages speed over the last second despite duplicated timestamps and per-frame jitter", () => {
+    // 1 米/秒沿 x 方向移动，叠加 ±0.15 英尺抖动；tracks 与 overlay 各给出同一份位置
+    const at = (index: number) => ({
+      timestamp_seconds: index / 30,
+      court_point: { x: 2 + (index / 30) / 0.3048 + (index % 2 ? 0.15 : -0.15), y: 10 },
+    });
+    const points = Array.from({ length: 61 }, (_, index) => track({ frame_index: index, ...at(index) }));
+    const result = buildVideoOverlayHud([...points, ...points], null, null, 2);
+
+    expect(result.players[0].speedMetersPerSecond).toBeGreaterThan(0.8);
+    expect(result.players[0].speedMetersPerSecond).toBeLessThan(1.2);
+  });
 });

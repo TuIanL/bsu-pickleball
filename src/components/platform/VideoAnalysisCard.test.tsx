@@ -88,7 +88,6 @@ it("hides a missing measured ball immediately and keeps gaps out of its historic
   expect(within(container).getByTestId('video-ball-current')).toBeTruthy();
   video.currentTime=.07;fireEvent.seeked(video);
   expect(within(container).queryByTestId('video-ball-current')).toBeNull();
-  expect(within(container).getByText(/球层无当前点/)).toBeTruthy();
   video.currentTime=.14;fireEvent.seeked(video);
   expect(within(container).getByTestId('video-ball-current').querySelector('circle')?.getAttribute('cx')).toBe('50');
   // One segment for the first two observations; none bridges the missing frame.
@@ -336,9 +335,9 @@ describe("VideoAnalysisCard detection labels", () => {
     );
     const card = within(container);
 
-    expect(card.getByLabelText("球点不可用").hasAttribute("disabled")).toBe(true);
+    expect(card.getByLabelText("球不可用").hasAttribute("disabled")).toBe(true);
     expect(card.getByLabelText("球路不可用").hasAttribute("disabled")).toBe(true);
-    expect(card.getByLabelText("弹跳候选不可用").hasAttribute("disabled")).toBe(true);
+    expect(card.getByLabelText("落点不可用").hasAttribute("disabled")).toBe(true);
   });
 });
 
@@ -431,11 +430,11 @@ describe("VideoAnalysisCard projected court layers", () => {
     expect(svg).toBeTruthy();
     expect(svg?.getAttribute("viewBox")).toBe("0 0 1920 1080");
 
-    fireEvent.click(card.getByLabelText("隐藏球场投影"));
+    fireEvent.click(card.getByLabelText("隐藏场地线"));
     expect(card.queryByTestId("video-court-boundary")).toBeNull();
     expect(card.getByTestId("video-net-overlay")).toBeTruthy();
 
-    fireEvent.click(card.getByLabelText("隐藏球网投影"));
+    fireEvent.click(card.getByLabelText("隐藏球网"));
     expect(card.queryByTestId("video-net-overlay")).toBeNull();
   });
 
@@ -454,8 +453,8 @@ describe("VideoAnalysisCard projected court layers", () => {
     const card = within(container);
 
     expect(card.getByTestId("video-court-boundary")).toBeTruthy();
-    expect(card.getByLabelText("球网投影不可用").hasAttribute("disabled")).toBe(true);
-    expect(card.getByLabelText("隐藏球场投影").hasAttribute("disabled")).toBe(false);
+    expect(card.getByLabelText("球网不可用").hasAttribute("disabled")).toBe(true);
+    expect(card.getByLabelText("隐藏场地线").hasAttribute("disabled")).toBe(false);
   });
 
   it("does not reuse the old geometry before the target view seek completes", () => {
@@ -581,13 +580,13 @@ describe("VideoAnalysisCard multiview display", () => {
     const { container, rerender } = render(renderView("cam_1"));
     const card = within(container);
     expect(card.getByText("反手").getAttribute("x")).toBe("140");
-    fireEvent.click(card.getByLabelText("隐藏人体框"));
+    fireEvent.click(card.getByLabelText("隐藏球员框"));
     expect(card.queryByTestId("fused-player-Player_1")).toBeNull();
     expect(card.getByLabelText("隐藏骨架")).toBeTruthy();
     expect(card.getByText("反手")).toBeTruthy();
     rerender(renderView("cam_2"));
     expect(card.getByText("反手").getAttribute("x")).toBe("940");
-    fireEvent.click(card.getByLabelText("隐藏动作标签"));
+    fireEvent.click(card.getByLabelText("隐藏动作"));
     expect(card.queryByText("反手")).toBeNull();
   });
 
@@ -733,4 +732,43 @@ describe("VideoAnalysisCard multiview display", () => {
     expect(card.queryByText("P2")).toBeNull();
   });
 
+});
+
+describe("VideoAnalysisCard playback layout", () => {
+  const ball: BallTrajectoryArtifact = {
+    schema_version: "cleaned_ball_trajectory.v1", job_id: "test", status: "available", detail: "",
+    samples: [2, 5].map((timestamp_sec, frame_index) => ({
+      frame_index, timestamp_sec, image_xy: [100, 100], court_xy: [8, 14], confidence: 0.9,
+    })),
+  };
+  const setup = () => {
+    const { container } = render(<VideoAnalysisCard
+      labels={emptyLabels} match={match} players={emptyPlayers} timeline={emptyTimeline} videoSrc="/test.mp4"
+      ballTrajectory={ball} ballTrajectoryLoadState="available" analyzedRangeMs={{ startMs: 0, endMs: 5000 }}
+      autoRallySegments={[{ id: "r1", ordinal: 1, startMs: 1000, endMs: 3000 }]}
+    />);
+    const video = container.querySelector("video")!;
+    Object.defineProperty(video, "duration", { configurable: true, value: 10 });
+    fireEvent.loadedMetadata(video);
+    const seek = (seconds: number) => { video.currentTime = seconds; fireEvent.seeked(video); };
+    return { container, card: within(container), video, seek };
+  };
+
+  it("has a single progress bar and marks the time that was not analysed", () => {
+    const { container, card } = setup();
+    expect(card.getAllByLabelText("视频播放进度")).toHaveLength(1);
+    expect(container.querySelector<HTMLElement>("[data-unanalyzed]")?.style.left).toBe("50%");
+  });
+
+  it("shows the ball during a rally and hides it between rallies", () => {
+    const { container, card, seek } = setup();
+    seek(2);
+    expect(card.getByTestId("video-ball-current")).toBeTruthy();
+    expect(container.textContent).toContain("第 1 回合");
+    seek(5);
+    expect(card.queryByTestId("video-ball-current")).toBeNull();
+    expect(container.textContent).toContain("回合间歇");
+    seek(6);
+    expect(container.textContent).toContain("未分析");
+  });
 });

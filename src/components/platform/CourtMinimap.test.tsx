@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { render, within } from "@testing-library/react";
+import { fireEvent, render, within } from "@testing-library/react";
 import { CourtMinimap } from "./CourtMinimap";
 import type { BallTrajectoryArtifact, BounceEventsArtifact, PipelineTrackPoint, ReconstructedBallTrajectoryArtifact } from "../../types/report";
 import { resolvePlayerIdentityHue } from "../../utils/overlayPresentation";
@@ -137,14 +137,14 @@ describe("CourtMinimap", () => {
   });
 
   it("marks stale players with a lost indicator instead of a current position", () => {
-    // latest=1 落后 currentTime=2 超过 0.5s → stale；标签加 "?"，摘要显示"丢失"
+    // latest=1 落后 currentTime=2 超过 0.5s → stale；标签加 "?"，数字栏显示"看不到"
     const tracks: PipelineTrackPoint[] = [
       pt({ track_id: "Player_1", frame_index: 0, timestamp_seconds: 1, court_point: { x: 10, y: 20 } }),
     ];
 
     const { container } = render(<CourtMinimap tracks={tracks} currentTimeSec={2} trailSeconds={30} />);
     expect(container.textContent).toContain("P1?");
-    expect(container.textContent).toContain("丢失");
+    expect(container.textContent).toContain("看不到");
   });
 
   it("renders a proportional HUD with ball and bounce data even when player tracks are absent", () => {
@@ -166,7 +166,7 @@ describe("CourtMinimap", () => {
       events: [{ event_id: "bounce", frame_index: 2, timestamp_sec: 2.1, image_xy: [110, 105], court_xy: [9, 15], confidence: 0.8, detection_method: "test" }],
     };
 
-    const { container, getByText } = render(
+    const { container } = render(
       <CourtMinimap ballTrajectory={ballTrajectory} bounceEvents={bounceEvents} currentTimeSec={2.1} tracks={[]} />,
     );
     const hud = within(container);
@@ -176,7 +176,6 @@ describe("CourtMinimap", () => {
     expect(hud.getByTestId("tracking-boundary").getAttribute("points")).toBeTruthy();
     expect(hud.getByTestId("hud-ball-current")).toBeTruthy();
     expect(hud.getByTestId("hud-bounce")).toBeTruthy();
-    expect(getByText("球 LIVE")).toBeTruthy();
   });
 
   it("renders a displayable reconstructed court path when the legacy ball artifact is absent", () => {
@@ -232,5 +231,23 @@ describe("CourtMinimap", () => {
     const { container } = render(<CourtMinimap reconstructedBallTrajectory={reconstructedBallTrajectory} currentTimeSec={2} tracks={[]} />);
 
     expect(container.querySelectorAll("line[stroke='#D9FF3F']").length).toBe(0);
+  });
+
+  it("keeps one fixed speed slot per player and remembers the chosen map size", () => {
+    window.localStorage.clear();
+    const tracks = ["Player_1", "Player_2", "Player_3", "Player_4"].flatMap((track_id, player) =>
+      Array.from({ length: player === 3 ? 5 : 61 }, (_, index) =>
+        pt({ track_id, frame_index: index, timestamp_seconds: index / 30, court_point: { x: 4 + player * 4, y: 20 } })));
+    const { container, unmount } = render(<CourtMinimap playStateLabel="回合间歇" tracks={tracks} currentTimeSec={2} />);
+    const map = within(container);
+    expect(map.getByTestId("court-map-state").textContent).toBe("回合间歇");
+    expect([1, 2, 3, 4].map((n) => map.getByTestId(`court-map-speed-Player_${n}`).textContent)).toEqual(
+      ["P10.0", "P20.0", "P30.0", "P4看不到"],
+    );
+    fireEvent.click(map.getByLabelText("地图大小：大"));
+    unmount();
+    const again = render(<CourtMinimap tracks={tracks} currentTimeSec={2} />);
+    expect(within(again.container).getByTestId("court-minimap-hud").getAttribute("data-size")).toBe("large");
+    window.localStorage.clear();
   });
 });
