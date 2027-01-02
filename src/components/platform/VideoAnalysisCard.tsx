@@ -1,5 +1,5 @@
 import { strokeLabelHalfWidth, strokeLabelPosition, strokeLabels, type StrokeShot } from "../../services/strokeLabels";
-import { CirclePause, FastForward, Map, Maximize2, Minimize2, Pause, Play, Volume2, VolumeX } from "lucide-react";
+import { Bone, Box, CircleDot, CirclePause, Diamond, FastForward, Grid3x3, Map, Maximize2, Minimize2, Pause, Play, Route, Ruler, Tag, Volume2, VolumeX, type LucideIcon } from "lucide-react";
 import React, { useEffect, useMemo, useRef, useState, type CSSProperties, type ChangeEvent } from "react";
 import { useOverlayPlayback } from "../../hooks/useOverlayPlayback";
 import type {
@@ -1035,22 +1035,22 @@ function RealVideoOverlay({
         ) : null}
         {hasScore ? <strong className="video-player__score">{match.score}</strong> : null}
         <div aria-label="视频分析图层" className="video-player__layers" role="group">
-          <OverlayToggle active={showBoxes} available={boxesAvailable} label="球员框"
+          <OverlayToggle active={showBoxes} available={boxesAvailable} icon={Box} label="球员框"
             onClick={() => setShowBoxes((value) => !value)} unavailableReason={trackingDetail} />
-          <OverlayToggle active={showSkeleton} available={skeletonAvailable} label="骨架"
+          <OverlayToggle active={showSkeleton} available={skeletonAvailable} icon={Bone} label="骨架"
             onClick={() => setShowSkeleton((value) => !value)} unavailableReason={poseDetail} />
-          <OverlayToggle active={showStrokes} available={useFusedOverlay && Boolean(shots?.length)} label="动作"
+          <OverlayToggle active={showStrokes} available={useFusedOverlay && Boolean(shots?.length)} icon={Tag} label="动作"
             onClick={() => setShowStrokes((value) => !value)} unavailableReason="暂无动作标签" />
-          <OverlayToggle active={showBallPoint} available={ballAvailable} label="球"
+          <OverlayToggle active={showBallPoint} available={ballAvailable} icon={CircleDot} label="球"
             onClick={() => setShowBallPoint((value) => !value)} unavailableReason={ballDetail} />
-          <OverlayToggle active={showBallPath} available={ballAvailable} label="球路"
+          <OverlayToggle active={showBallPath} available={ballAvailable} icon={Route} label="球路"
             onClick={() => setShowBallPath((value) => !value)} unavailableReason={ballDetail} />
-          <OverlayToggle active={showBounces} available={bounceAvailable} label="落点"
+          <OverlayToggle active={showBounces} available={bounceAvailable} icon={Diamond} label="落点"
             onClick={() => setShowBounces((value) => !value)} unavailableReason={bounceDetail} />
-          <OverlayToggle active={showCourtOverlay} available={courtOverlayAvailable} label="场地线"
+          <OverlayToggle active={showCourtOverlay} available={courtOverlayAvailable} icon={Ruler} label="场地线"
             onClick={() => setShowCourtOverlay((value) => !value)}
             unavailableReason={geometryForActiveView?.courtDetail ?? displayViewGeometry?.courtDetail ?? "正在读取场地标定"} />
-          <OverlayToggle active={showNetOverlay} available={netOverlayAvailable} label="球网"
+          <OverlayToggle active={showNetOverlay} available={netOverlayAvailable} icon={Grid3x3} label="球网"
             onClick={() => setShowNetOverlay((value) => !value)}
             unavailableReason={geometryForActiveView?.netDetail ?? displayViewGeometry?.netDetail ?? "正在读取球网标定"} />
         </div>
@@ -1503,12 +1503,14 @@ export function ServeRallyStrip({
 function OverlayToggle({
   active,
   available,
+  icon: Icon,
   label,
   onClick,
   unavailableReason,
 }: {
   active: boolean;
   available: boolean;
+  icon: LucideIcon;
   label: string;
   onClick: () => void;
   unavailableReason: string;
@@ -1518,13 +1520,14 @@ function OverlayToggle({
     <button
       aria-label={name}
       aria-pressed={active && available}
-      className="video-player__chip"
+      className="video-player__layer"
+      data-tip={available ? label : name}
       disabled={!available}
       onClick={onClick}
-      title={available ? name : unavailableReason}
+      title={available ? undefined : unavailableReason}
       type="button"
     >
-      {label}
+      <Icon aria-hidden="true" />
     </button>
   );
 }

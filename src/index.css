@@ -737,6 +737,38 @@ button {
   white-space: nowrap;
 }
 .video-player__chip[aria-pressed="true"] { background: var(--player-on-bg); color: var(--player-on-ink); border-color: var(--player-on-border); }
+/* 图层开关只用图标；名称在悬停或键盘聚焦时立即显示。 */
+.video-player__layer {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 2.7em;
+  height: 2.7em;
+  border: 1px solid var(--player-chip-border);
+  border-radius: 50%;
+  background: var(--player-chip-bg);
+  color: var(--player-chip-ink);
+  transition: background-color 0.15s ease, color 0.15s ease;
+}
+.video-player__layer[aria-pressed="true"] { background: var(--player-on-bg); color: var(--player-on-ink); border-color: var(--player-on-border); }
+.video-player__layer[aria-pressed="false"]:not(:disabled) svg { opacity: 0.6; }
+.video-player__layer::after {
+  content: attr(data-tip);
+  position: absolute;
+  top: calc(100% + 0.5em);
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 0.3em 0.7em;
+  border-radius: 0.5em;
+  background: rgba(7, 19, 27, 0.94);
+  color: #fff;
+  font-size: 0.92em;
+  font-weight: 600;
+  white-space: nowrap;
+  opacity: 0;
+  pointer-events: none;
+}
+.video-player__layer:is(:hover, :focus-visible)::after { opacity: 1; }
 .video-player__score { padding: 0.3em 0.9em; border-radius: 99em; background: var(--ui-ink-solid); color: #fff; }
 .video-player__top details > summary { width: 2.7em; height: 2.7em; }
 /* 说明面板用的是 rem 字号，大屏全屏时整体放大，否则 4K 上看不清。 */
